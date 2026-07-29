@@ -1342,6 +1342,12 @@ grep -q 'workflow-state.sh confirm' "$SKILL" || fail "dev-workflow 应说明 con
 grep -q 'business.*不再.*自动.*external_review=true' "$SKILL" || fail "business 与 external review 解耦策略缺失"
 grep -q '外部评审.*默认.*关闭' "$SKILL" || fail "本地优先评审策略缺失"
 grep -q '用户明确.*external_review=true' "$SKILL" || fail "显式外部完成门策略缺失"
+if grep -q '高风险业务闭环任务必须先尝试此项' "$SKILL"; then
+  fail "外部评审不应因高风险关键词自动成为完成门"
+fi
+if grep -q '以及当前仓库 24 小时内的 standard 双家族 quorum' "$SKILL"; then
+  fail "完成门说明不应无条件要求 external quorum"
+fi
 grep -q 'suspend <key>' "$SKILL" || fail "dev-workflow 应说明 suspend 命令"
 grep -q 'resume <key>' "$SKILL" || fail "dev-workflow 应说明 resume 命令"
 grep -q 'suspend.*start.*resume' "$SKILL" || fail "dev-workflow 应说明合法任务切换顺序"
