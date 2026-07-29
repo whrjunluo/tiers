@@ -1022,7 +1022,6 @@ validate_completion(){
   expected=review
   if [ "$business" = true ]; then
     expected=business-verify
-    [ "$external" = true ] || add_error "业务闭环必须 requirements.external_review=true"
     [ "$environment" = real ] || add_error "业务闭环只能在 context.environment=real 时完成"
     require_evidence_file evidence.business
     require_evidence_file evidence.requests

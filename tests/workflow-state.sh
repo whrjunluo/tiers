@@ -1218,9 +1218,29 @@ setf "$BUSINESS" evidence.codegraph "$(evidence "$BUSINESS" codegraph.txt 'resul
 setf "$BUSINESS" evidence.residual_risks "$(evidence "$BUSINESS" risks.txt 'risk: none')"
 expect_fail "mock 业务环境不得完成" bash "$WS" --repo "$BUSINESS" complete
 setf "$BUSINESS" context.environment real
-expect_fail "业务闭环必须强制 external_review=true" bash "$WS" --repo "$BUSINESS" complete
+if ! bash "$WS" --repo "$BUSINESS" complete >"$ROOT/business-local.out" 2>"$ROOT/business-local.err"; then
+  fail "business task without opted-in external review should complete: $(cat "$ROOT/business-local.err")"
+fi
+[ "$(getf "$BUSINESS" phase)" = done ] || fail "local-only business complete 应进入 done"
+
+# A user may still explicitly opt into the strict external-review completion gate.
+BUSINESS="$(new_repo business-explicit-review)"
+setf "$BUSINESS" task auth-closeout
+setf "$BUSINESS" level L2
+setf "$BUSINESS" context.target /login
+setf "$BUSINESS" context.sources openapi-and-acceptance
+setf "$BUSINESS" context.environment real
+setf "$BUSINESS" context.delivery local-only
+setf "$BUSINESS" requirements.business true
 setf "$BUSINESS" requirements.external_review true
+business_understanding="$(evidence "$BUSINESS" understanding.txt $'result: PASS\nkind: impact\naffected: auth guards and requests\ntests: business and request evidence')"
 bash "$WS" --repo "$BUSINESS" understand "$business_understanding" >/dev/null
+setf "$BUSINESS" phase business-verify
+setf "$BUSINESS" evidence.tests "$(evidence "$BUSINESS" tests.txt $'command: pnpm typecheck && pnpm test\nexit_code: 0')"
+setf "$BUSINESS" evidence.business "$(evidence "$BUSINESS" business.txt $'result: PASS\nguards: logged-out, logged-in, deep-link, 401')"
+setf "$BUSINESS" evidence.requests "$(evidence "$BUSINESS" requests.txt $'result: PASS\nmethod: POST\nurl: /auth/login\nstatus: 200')"
+setf "$BUSINESS" evidence.codegraph "$(evidence "$BUSINESS" codegraph.txt 'result: risk=0.40; gaps reviewed')"
+setf "$BUSINESS" evidence.residual_risks "$(evidence "$BUSINESS" risks.txt 'risk: none')"
 setf "$BUSINESS" evidence.external_review ""
 expect_fail "缺外部评审证据不得完成" bash "$WS" --repo "$BUSINESS" complete
 setf "$BUSINESS" evidence.external_review "$(evidence "$BUSINESS" invalid-review.json not-json)"
