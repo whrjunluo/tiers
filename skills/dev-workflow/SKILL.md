@@ -95,11 +95,13 @@ description: Use when a development task could change code, behavior, configurat
 
 对抗评审是独立关卡，不绑定某个外部 CLI。目标是让至少一个“反方视角”专门找风险，主流程负责裁决。
 
+**默认策略：外部评审默认关闭。** L0–L4 先完成本地 TDD、影响面检查和内置对抗 checklist；外部 CLI / 平台多模型是用户选择的发布前加固，而不是普通实现或小修复的默认完成门。主流程认为高风险值得额外复审时，可以说明风险、推荐并行运行，但必须由用户明确接受后才设置 `requirements.external_review=true`。
+
 触发规则：
-- L0/L1：默认执行。
-- L2：影响面大、安装/配置/数据迁移/权限相关时执行；涉及 auth / route guard / API integration / order / IM / prescription / payment / 数据写入 / 权限守卫等业务闭环时**强制执行**，不得用“很小的单点改动”降级；非业务闭环的很小单点改动可用内置 checklist。
-- L3：复杂根因、偶现 bug、修复路径有替代解释时执行。
-- L4：默认跳过。
+- L0/L1：默认执行内置 checklist；用户明确要求发布前外部复审时，再执行外部交叉评审。
+- L2：影响面大、安装/配置/数据迁移/权限相关时必须做更深入的本地影响面审查；只有用户选择外部复审时才调用 provider。业务领域关键词不能单独开启外部完成门。
+- L3：复杂根因、偶现 bug、修复路径有替代解释时执行内置 checklist；窄修复不等待外部 provider。
+- L4：默认跳过对抗评审。
 
 provider 优先级：
 1. **外部交叉评审（external-cross-review）**：若 `external-agent` 可用且 `bin/doctor` 显示 `Adversarial review: external-ready`，或 `external_agent.py --list` 显示 ≥2 个不同家族外部 CLI 候选，优先用 `external_agent.py --cross-review <a>,<b>` 做只读 review。调用前同时检查 `health_status`、`routing_priority` 与 `recommended_timeout_seconds`：优先 `routing_priority=normal` 的不同家族组合（通常 `grok` / `cursor` / `mimo`）；`antigravity` 标记为 `slow`/`degraded` 时降为后备，用户明确指定时仍按建议超时调用并报告状态。runner 会并行启动 reviewer；standard profile 必须实际返回 ≥2 个不同家族的成功结果且 `quorum=true` 才算通过。高风险业务闭环任务必须先尝试此项；认证失败、空产出、部分失败或只剩同家族 provider 时只算二次意见，不算完整交叉评审。符合「小修复快速通道」时，改用下面的显式 small-fix 降级契约。
@@ -110,7 +112,7 @@ provider 优先级：
 纪律：
 - 不为对抗评审静默安装 provider；需要安装时只提示 `bin/doctor --install-deps` 或登录步骤。
 - 只读 review 默认不允许写文件。外部或子代理输出是证据，不是结论，主流程必须逐条裁决。
-- 若用户未授权平台子代理/外部 agent，则走内置 checklist，不阻塞交付；但高风险业务闭环任务必须在 final 里标明“外部交叉评审未完成”，不能写成已过完整对抗评审。
+- 若用户未选择外部复审、未授权平台子代理/外部 agent，或 provider 超时/degraded，则走内置 checklist 并不阻塞交付；只有已显式开启 `requirements.external_review=true` 的任务必须在 final 里标明外部门未完成，不能写成已过完整对抗评审。
 - 收尾时必须展示采用的 provider、review 摘要、主流程裁决；平台降级通过时固定写 `external cross-review failed; platform multi-model fallback passed`，禁止写“external quorum passed”。若本应外部交叉评审但未完成，必须明确写出阻塞原因，禁止静默降级后声明“已完成”。
 
 完整交叉评审使用同一冻结输入并保存本地 JSON 证据。报告绑定当前 Git snapshot fingerprint，并且 `complete` 只接受 24 小时内、仍匹配当前仓库状态的 quorum：
@@ -255,7 +257,7 @@ small-fix 只压缩重复流程，不压缩真实性：
 - L3→L1 复用 root-cause，只补新增 acceptance/non-goals；这份补充就是轻量 spec，豁免 L1 的完整 brainstorm/grill/spec/plan 文档链。
 - TDD 仍先红后绿。验证运行目标测试，再从 typecheck/lint/build 中选一个能覆盖本次风险的必要门；只有共享基础设施、配置或影响面扩大时才跑全量四连。
 - codegraph 对高风险业务最多跑一次；不可用时保持既有人工影响面降级。
-- 冻结 diff 后，business verification 与外部只读 review 可以并行，墙钟取两者最大值。
+- 用户显式选择外部复审时，冻结 diff 后可与 business verification 并行，墙钟取两者最大值；未选择时不启动 provider。
 - 用户明确关注速度时优先判断是否符合 small-fix，不先启动 standard 长评审。用户要求停止时立即终止 reviewer、保存 terminated evidence，并停止后续门禁。
 - 等待更新只在 reviewer 成功/失败/超时/取消等**状态变化**时输出；没有新信息不得每 30 秒刷屏。用户主动询问状态时可以简短响应一次。
 
@@ -294,7 +296,7 @@ small-fix 只压缩重复流程，不压缩真实性：
 >
 > 高风险业务闭环任务（auth、路由守卫、API 写入、订单、IM、处方、支付、权限）在完成前还必须跑 `codegraph-judge assess`；若 codegraph 不可用，只能记录“codegraph 降级为人工影响面审查”的证据，不能省略影响面审查。人工影响面审查至少要列：改动文件清单、每个文件影响、受影响业务 flow、测试缺口、为什么仍满足 L1/L2/L3 判级。
 >
-> 状态机（L1 及所有高风险业务 L2/L3 强制）：设置 `requirements.business=true` 与 `requirements.external_review=true`，收尾进入 `business-verify`；若同时有设计稿，再设置 `requirements.fidelity=true` 并进入 `fidelity-verify`。证据文件齐全后只能用 `workflow-state.sh complete` 完成，禁止直接 `set phase done`。
+> 状态机（L1 及所有高风险业务 L2/L3 强制）：设置 `requirements.business=true`，收尾进入 `business-verify`；若同时有设计稿，再设置 `requirements.fidelity=true` 并进入 `fidelity-verify`。业务闭环不再自动设置 `requirements.external_review=true`；用户明确要求发布前外部复审时才设置它。证据文件齐全后只能用 `workflow-state.sh complete` 完成，禁止直接 `set phase done`。
 
 `business-verify` 未完成只阻塞 `done`、merge、ship、deploy 和“业务已闭环”声明；代码已通过目标 TDD 与必要静态门后，可以创建本地 **checkpoint commit** 保存工作。commit 后状态仍停在 `business-verify`，final 必须明确未闭合证据，不能把“已提交”写成“已完成”。
 
@@ -390,7 +392,7 @@ L4 微调不跑（风险≈0，白跑）。
 2. **理解度关卡（轻量，见上）** — 一句话自检：谁在消费这块 / 回归边界在哪 / 能写出覆盖测试吗？拿不准 → `codegraph-judge assess` 或读消费方；影响面超预期 → 回去重判级。
 3. `test-driven-development` skill（若可用）— 先写覆盖改动点的失败测试；若不可用，走内置 TDD 协议：先红、再绿、再清理。
 4. 实现，让测试通过
-5. `requesting-code-review` skill 可选；但一旦命中「对抗评审关卡」触发规则，评审本身强制执行，skill 不可用时按 provider 分层或内置 checklist 完成，禁止把“skill 可选”解释成“review 可选”
+5. `requesting-code-review` skill 可选；默认完成内置 checklist。用户已明确选择外部复审时，外部评审与其证据门才强制执行；不得把内置 checklist 写成外部 quorum
 6. 若涉及业务闭环，按「业务闭环验收关卡」完成真实请求与守卫演练；缺证据不得标 done
 7. 高风险业务 L2 维护 workflow-state，写入证据文件后运行 `workflow-state.sh complete`
 
@@ -530,7 +532,7 @@ next: 下一步具体该做什么
 1. **开工时**：跑 `<plugin-root>/scripts/workflow-state.sh check`。如果输出「无续行状态」，直接继续判级；如果已有状态，再 `get phase` / `get task` / `get next`。若 phase != done 且非空，提示续行：「检测到未完成的 {level} 任务【{task}】，停在 {phase}，下一步 {next}。继续，还是换新任务？」若用户明确要切换任务，先 `workflow-state.sh suspend <key>`，再从 empty slot `start <task> <level>`；不得覆盖 unfinished state。若已 done，状态不可再 `set` 或重复 `complete`，直接用 `start`。恢复 parked task 使用 `resume <key>`，且 active slot 必须 empty 或 valid sealed。
 2. **定级后**：L0/L1 或高风险 L2/L3 跑 `workflow-state.sh init`（旧 schema 会自动迁移，repo/branch 自动填充），再设置 task、level、phase、context.target、context.sources、context.environment、context.delivery。
    > L1 阶段流转：`brainstorm` →（理解度关卡）→ 理解不足则 `set phase grill`、收敛后再 `set phase spec`；自评足够且用户点头可直接 `set phase spec`。禁止 brainstorm 不经关卡判定直接跳 spec。
-3. **声明关卡**：业务闭环设置 `requirements.business=true`，脚本会强制同时满足 `requirements.external_review=true`；其他触发外部评审的任务也设置 `requirements.external_review=true`；设计保真设置 `requirements.fidelity=true`。
+3. **声明关卡**：业务闭环设置 `requirements.business=true`；它不再自动设置 `requirements.external_review=true`。用户明确要求发布前外部复审时才设置 `requirements.external_review=true`；设计保真设置 `requirements.fidelity=true`。
 4. **每过一个阶段**：`set phase/next`，有 spec/plan 则设置 artifacts；每项验收先按上述最低格式写进本地证据目录，再 `set evidence.<field> <path>`。
 5. **收尾**：普通任务停在 `review`，业务任务停在 `business-verify`，设计任务停在 `fidelity-verify`。运行 `<plugin-root>/scripts/workflow-state.sh complete`；脚本验证上下文、证据格式、真实业务环境，以及当前仓库 24 小时内的 standard 双家族 quorum 或显式 small-fix 单成功 degraded evidence 后，写入 repository fingerprint 与 `requirements_sha256` seal 再进入 `done`。sealed 状态不可修改，requirements 手工降级或 phase 解封会使 `check` 失败；后续仓库继续开发或自然超过 24 小时不会推翻历史完成。`set phase done` 永远拒绝。
 

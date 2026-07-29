@@ -1339,6 +1339,9 @@ grep -q 'external-cross-review.*same-model-fresh-context.*built-in-checklist' "$
 grep -q '删除数据.*强制推送.*发布.*部署.*付费.*凭证' "$SKILL" || fail "dev-workflow 应声明不可自治边界"
 grep -q '不得.*用户已确认' "$SKILL" || fail "dev-workflow 应禁止伪称用户确认"
 grep -q 'workflow-state.sh confirm' "$SKILL" || fail "dev-workflow 应说明 confirmation 命令"
+grep -q 'business.*不再.*自动.*external_review=true' "$SKILL" || fail "business 与 external review 解耦策略缺失"
+grep -q '外部评审.*默认.*关闭' "$SKILL" || fail "本地优先评审策略缺失"
+grep -q '用户明确.*external_review=true' "$SKILL" || fail "显式外部完成门策略缺失"
 grep -q 'suspend <key>' "$SKILL" || fail "dev-workflow 应说明 suspend 命令"
 grep -q 'resume <key>' "$SKILL" || fail "dev-workflow 应说明 resume 命令"
 grep -q 'suspend.*start.*resume' "$SKILL" || fail "dev-workflow 应说明合法任务切换顺序"
@@ -1367,6 +1370,8 @@ grep -q 'workflow-state.sh suspend' "$HERE/README.md" || fail "README 应说明 
 grep -q 'workflow-state.sh resume' "$HERE/README.md" || fail "README 应说明 resume 命令"
 grep -q 'tiers.platform-review/v1' "$HERE/README.md" || fail "README 应说明 platform fallback evidence"
 grep -q 'external cross-review failed; platform multi-model fallback passed' "$HERE/README.md" || fail "README 应说明 fallback provenance wording"
+grep -q '外部评审.*默认.*关闭' "$HERE/README.md" || fail "README 应说明本地优先评审策略"
+grep -q '用户明确.*external_review=true' "$HERE/README.md" || fail "README 应说明显式外部完成门策略"
 for DOC in "$SKILL" "$HERE/README.md"; do
   grep -q 'choose-execution' "$DOC" || fail "执行模式文档应说明 choose-execution"
   grep -q 'plan.*一次\|一次.*plan\|只进行一次' "$DOC" || fail "执行模式文档应说明 plan 后仅一次选择"

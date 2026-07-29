@@ -13,7 +13,7 @@
 - **跨项目自主进化**：你纠正判级 → 积累 → 同类够阈值 → 提案把规则固化进 skill（人工放行）。
 - **codegraph 判级集成**：装了 `code-review-graph` 时用客观风险分校准级别；没装则自动降级为纯人工判级。
 - **依赖 doctor + 内置兜底**：检测 skills / CLI / MCP 能力，输出 base / enhanced / full 模式；缺增强依赖时不阻塞核心工作流。
-- **对抗评审 provider 分层**：没有外部模型时走内置 checklist；有平台子代理、多模型或外部 CLI 时升级为只读交叉评审。
+- **风险自适应对抗评审**：外部评审默认关闭，小修复与普通迭代走本地 checklist；只有用户明确要求发布前外部复审时才设置 `requirements.external_review=true` 并启用严格证据门。
 - **统一外部 Agent 委派**：一个 runner 路由 codex / cursor / grok / mimo / opencode / kimi / antigravity（agy）；`--cross-review a,b` 冻结同一输入并只在两个不同家族成功返回时形成 quorum。超时会沉淀为跨会话 provider 健康标记和建议超时。委派不降级工作流，主 Agent 负责核验。
 
 ---
@@ -295,7 +295,7 @@ python3 <plugin-root>/scripts/external_agent.py \
 
 L0–L3 在进入执行 phase 前还必须通过 `understand`：L0 提交架构边界/迁移/回滚证据，L1 提交需求验收/非目标，L2 提交影响面/测试边界；L3 bug 提交稳定复现/根因，L3 隔离新增提交影响面/测试边界。状态保存 scope 与 evidence SHA-256，手改 `status` 或替换证据不能绕过。Goal 模式只接管用户已创建的目标；objective 原文不落盘，相同目标续行复用有效理解度，目标变化会重置为 `pending`。
 
-同一 task/target 从 L3 重判 L1 时，新 requirements evidence 可用 `reuses:` 引用原 root-cause，controller 会校验 objective 与两个 evidence hash。符合“稳定复现、单目标、预计生产改动 ≤3 文件、无 API/schema/权限/迁移/跨端时序变化”的任务可显式设置 `execution.profile small-fix`：保留 root-cause、Red/Green 和真实业务验收，只省略重复 spec/plan、重复全量四连，并允许有效单 reviewer 以 degraded evidence 收尾。business verify 未完成仍不得称 done/ship，但不阻塞已通过目标测试的本地 checkpoint commit。
+同一 task/target 从 L3 重判 L1 时，新 requirements evidence 可用 `reuses:` 引用原 root-cause，controller 会校验 objective 与两个 evidence hash。符合“稳定复现、单目标、预计生产改动 ≤3 文件、无 API/schema/权限/迁移/跨端时序变化”的任务可显式设置 `execution.profile small-fix`：保留 root-cause、Red/Green 和真实业务验收，只省略重复 spec/plan、重复全量四连。外部评审默认关闭；用户明确要求发布前外部复审时才设置 `requirements.external_review=true`，并在本地测试完成后并行运行。business verify 未完成仍不得称 done/ship，但不阻塞已通过目标测试的本地 checkpoint commit。
 
 Goal 模式还要求自治确认：AI 依次作为提案者、反方审查者和裁决者，记录 2–3 个方案、reviewer provenance、最终选择、假设和残余风险。只有 `boundary: safe`、`requires_user: false` 的 PASS artifact 能通过 `workflow-state.sh confirm`；删除数据、强制推送、发布/部署、付费、凭证/隐私和权限操作必须暂停。自治结果不得表述为用户已确认。
 
