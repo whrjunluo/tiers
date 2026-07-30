@@ -514,7 +514,7 @@ next: 下一步具体该做什么
 4. **每过一个阶段**：`set phase/next`，有 spec/plan 则设置 artifacts；每项验收先按上述最低格式写进本地证据目录，再 `set evidence.<field> <path>`。
 5. **收尾**：普通任务停在 `review`，业务任务停在 `business-verify`，设计任务停在 `fidelity-verify`。运行 `<plugin-root>/scripts/workflow-state.sh complete`；脚本验证上下文、证据格式和真实业务环境。只有显式设置 `requirements.external_review=true` 时，才额外验证当前仓库 24 小时内的 standard 双家族 quorum 或显式 small-fix 单成功 degraded evidence；随后写入 repository fingerprint 与 `requirements_sha256` seal 再进入 `done`。sealed 状态不可修改，requirements 手工降级或 phase 解封会使 `check` 失败；后续仓库继续开发或自然超过 24 小时不会推翻历史完成。`set phase done` 永远拒绝。
 
-**Goal 模式：** 只有用户已经设置 Goal 时才运行 `workflow-state.sh goal "<objective>"`；tiers 不得自行创建 Goal。自动续行使用 `continue-goal "<objective>"`，显示 `目标续行 = 第 N 次｜phase = execute｜理解度 = 复用`（旧 `tdd` 状态继续兼容）。相同 objective 只增加 continuation 并保留 checkpoint；objective 发生变化时清空 checkpoint，并把 understanding 重置为 `pending`。状态只保存 objective SHA-256，不保存目标原文。单次续行结束、token 接近上限或代码写完都不等于 Goal 完成。
+**Goal 模式：** 只有用户已经设置 Goal 时才运行 `workflow-state.sh goal "<objective>"`；tiers 不得自行创建 Goal。自动续行使用 `continue-goal "<objective>"`，显示 `目标续行 = 第 N 次｜phase = <current>｜理解度 = <status>`；`execute` 与旧 `tdd` 状态都兼容。相同 objective 只增加 continuation 并保留 checkpoint；objective 发生变化时清空 checkpoint，并把 understanding 重置为 `pending`。状态只保存 objective SHA-256，不保存目标原文。单次续行结束、token 接近上限或代码写完都不等于 Goal 完成。
 
 **Goal 自治确认：** 理解度通过后依次执行**提案者 → 反方审查者 → 裁决者**。提案者给出 2–3 个可行方案；反方审查者只找误解、影响面、错误根因和越界动作；裁决者逐条处理后给出选择、依据、假设与残余风险。结果只有 **PASS → REVISE → BLOCKED**：`REVISE` 修改提案后重审，最多两轮且保持 pending；只有最终 PASS 才能写 confirmation artifact，无法收敛或越界则 BLOCKED。
 
