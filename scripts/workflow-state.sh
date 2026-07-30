@@ -345,7 +345,7 @@ bind_execution_plan(){
 }
 
 validate_execution_choice_gate(){
-  local mode choice level plan_value plan_path current_plan_sha bound_plan_sha sealed_at
+  local mode choice plan_value plan_path current_plan_sha bound_plan_sha sealed_at
   sealed_at="$(yget completion.completed_at)"
   # Sealed states are historical records. They are not retroactively forced
   # through a newly introduced plan-time choice gate.
@@ -353,22 +353,21 @@ validate_execution_choice_gate(){
   mode="$(yget execution.mode)"
   [ "$mode" != goal ] || return 0
   choice="$(yget execution.choice_status)"
-  level="$(yget level)"
   plan_value="$(yget artifacts.plan)"
+  if [ "$choice" = undecided ]; then
+    [ "$mode" = single ] || add_error "未选择 execution mode 时只能使用默认 single"
+    is_empty_value "$(yget execution.plan_sha256)" || add_error "默认 single 不应绑定 plan hash"
+    return
+  fi
+  [ "$choice" = selected ] || { add_error "execution.choice_status 非法: $choice"; return; }
   if is_empty_value "$plan_value"; then
-    if [ "$level" = L2 ] || [ "$level" = L3 ] || [ "$level" = L4 ]; then
-      [ "$mode" = single ] || add_error "无 plan 的 legacy short task 只能使用 implicit single"
-      [ "$choice" = undecided ] || add_error "无 plan 的 legacy short task 不应伪造 selected execution choice"
-    else
-      add_error "进入执行阶段前必须存在 artifacts.plan 并完成 execution choice"
-    fi
+    add_error "显式 execution choice 必须存在 artifacts.plan"
     return
   fi
   if ! plan_path="$(artifact_path "$plan_value")" || [ ! -f "$plan_path" ] || [ -L "$plan_path" ]; then
     add_error "artifacts.plan 必须是 repository 内现存的 regular file"
     return
   fi
-  [ "$choice" = selected ] || add_error "有 plan 的任务进入执行阶段前必须完成 execution choice"
   current_plan_sha="$(file_sha256 "$plan_path")"
   bound_plan_sha="$(yget execution.plan_sha256)"
   [ "$bound_plan_sha" = "$current_plan_sha" ] || add_error "execution choice 绑定的 plan 已变化，请执行 choose-execution reset <reason> 后重新选择"
@@ -1179,7 +1178,7 @@ case "${1:-}" in
     case "$choice" in
       single)
         if [ "$(yget execution.mode)" = multi-agent ]; then
-          [ "$phase" = tdd ] || die "multi-agent 回退 single 只能在 phase=tdd 时执行，当前为 ${phase:-空}"
+          [ "$phase" = execute ] || [ "$phase" = tdd ] || die "multi-agent 回退 single 只能在 phase=execute/tdd 时执行，当前为 ${phase:-空}"
           [ "$#" -eq 3 ] || die "multi-agent 回退 single 必须提供非空 fallback reason"
           fallback_reason="$3"
           printf '%s' "$fallback_reason" | grep -q '[^[:space:]]' || die "multi-agent 回退 single 必须提供非空 fallback reason"
@@ -1221,7 +1220,7 @@ case "${1:-}" in
       reset)
         [ "$#" -eq 3 ] || die "choose-execution reset 必须提供非空 audit reason"
         [ "$(yget execution.choice_status)" = selected ] || die "只有已选择的 execution mode 才能 reset"
-        [ "$phase" = plan ] || [ "$phase" = tdd ] || die "execution choice reset 只能在 phase=plan/tdd 时执行"
+        [ "$phase" = plan ] || [ "$phase" = execute ] || [ "$phase" = tdd ] || die "execution choice reset 只能在 phase=plan/execute/tdd 时执行"
         reset_reason="$3"
         printf '%s' "$reset_reason" | grep -q '[^[:space:]]' || die "execution choice reset 必须提供非空 audit reason"
         if ! plan_path="$(artifact_path "$(yget artifacts.plan)")" || [ ! -f "$plan_path" ] || [ -L "$plan_path" ]; then

@@ -367,12 +367,27 @@ setf "$PLAN_GATE" task plan-choice-gate
 setf "$PLAN_GATE" level L1
 setf "$PLAN_GATE" context.target scripts/workflow-state.sh
 setf "$PLAN_GATE" context.sources user-request-and-repo
-plan_gate_evidence="$(evidence "$PLAN_GATE" requirements.txt $'result: PASS\nkind: requirements\nacceptance: plan choice must precede execution\nnon_goals: no worker dispatch')"
+plan_gate_evidence="$(evidence "$PLAN_GATE" requirements.txt $'result: PASS\nkind: requirements\nacceptance: a clear planned task defaults to single execution\nnon_goals: no worker dispatch')"
 bash "$WS" --repo "$PLAN_GATE" understand "$plan_gate_evidence" >/dev/null
 printf '%s\n' '# required plan' > "$PLAN_GATE/docs/superpowers/plan.md"
 setf "$PLAN_GATE" artifacts.plan docs/superpowers/plan.md
-expect_fail "有 plan 且未选择 execution mode 不得进入 tdd" \
-  bash "$WS" --repo "$PLAN_GATE" set phase tdd
+setf "$PLAN_GATE" phase execute
+[ "$(getf "$PLAN_GATE" execution.mode)" = single ] || fail "有 plan 的任务应默认 single"
+[ "$(getf "$PLAN_GATE" execution.choice_status)" = undecided ] || fail "默认 single 不应伪造 execution choice"
+[ "$(getf "$PLAN_GATE" execution.plan_sha256)" = "" ] || fail "默认 single 不应绑定 plan hash"
+printf '%s\n' '# plan refinement' >> "$PLAN_GATE/docs/superpowers/plan.md"
+bash "$WS" --repo "$PLAN_GATE" check >/dev/null || fail "默认 single 应允许 plan 继续细化"
+
+UNPLANNED_L1="$(new_repo unplanned-l1-default-single)"
+setf "$UNPLANNED_L1" task unplanned-l1-default-single
+setf "$UNPLANNED_L1" level L1
+setf "$UNPLANNED_L1" context.target src/clear-feature
+setf "$UNPLANNED_L1" context.sources clear-user-description
+unplanned_l1_evidence="$(evidence "$UNPLANNED_L1" requirements.txt $'result: PASS\nkind: requirements\nacceptance: clear L1 can execute without optional documents\nnon_goals: no multi-agent dispatch')"
+bash "$WS" --repo "$UNPLANNED_L1" understand "$unplanned_l1_evidence" >/dev/null
+setf "$UNPLANNED_L1" phase execute
+[ "$(getf "$UNPLANNED_L1" execution.mode)" = single ] || fail "无 plan 的 L1 应默认 single"
+[ "$(getf "$UNPLANNED_L1" execution.choice_status)" = undecided ] || fail "无 plan 的 L1 不应伪造选择"
 
 IMPLICIT_SINGLE="$(new_repo implicit-single-legacy)"
 setf "$IMPLICIT_SINGLE" task implicit-single-legacy
@@ -432,7 +447,7 @@ bash "$WS" --repo "$NATIVE_MULTI_AGENT" choose-execution multi-agent >/dev/null
 [ "$(getf "$NATIVE_MULTI_AGENT" execution.mode)" = multi-agent ] || fail "原生 multi-agent 应记录选择"
 [ "$(getf "$NATIVE_MULTI_AGENT" execution.choice_status)" = selected ] || fail "原生选择应标记 selected"
 [ "$(getf "$NATIVE_MULTI_AGENT" execution.plan_sha256)" = "$(sha256_file "$NATIVE_MULTI_AGENT/docs/superpowers/parallel-plan.md")" ] || fail "原生选择应绑定 plan hash"
-setf "$NATIVE_MULTI_AGENT" phase tdd
+setf "$NATIVE_MULTI_AGENT" phase execute
 expect_fail "原生 multi-agent 回退必须提供 reason" bash "$WS" --repo "$NATIVE_MULTI_AGENT" choose-execution single
 bash "$WS" --repo "$NATIVE_MULTI_AGENT" choose-execution single "native runtime unavailable" >/dev/null
 [ "$(getf "$NATIVE_MULTI_AGENT" execution.mode)" = single ] || fail "原生失败应回退顺序 single"
