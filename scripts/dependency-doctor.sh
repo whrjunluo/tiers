@@ -130,7 +130,7 @@ if [ "$missing_builtin" = 0 ]; then
 else
   status "Built-in skills" missing "$missing_builtin_names"
 fi
-status "superpowers" "$superpowers" "optional enhanced L1/TDD/review skill chain"
+status "superpowers" "$superpowers" "optional adaptive planning/testing/review capabilities"
 status "grill-with-docs" "$grill_docs" "optional upgrade; built-in grilling is available"
 status "Figma fidelity" "$figma_fidelity" "optional UI design verification workflow"
 status "code-review-graph" "$codegraph" "optional risk calibration and MCP registration"

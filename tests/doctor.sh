@@ -15,6 +15,12 @@ echo "$out" | grep -q "Capability level: base" || { echo "FAIL: should report ba
 echo "$out" | grep -q "Required tools: ok" || { echo "FAIL: required tools should be ok"; echo "$out"; exit 1; }
 echo "$out" | grep -q "Built-in skills: ok" || { echo "FAIL: built-in skills should be ok"; echo "$out"; exit 1; }
 echo "$out" | grep -q "superpowers: missing" || { echo "FAIL: should report missing superpowers"; echo "$out"; exit 1; }
+echo "$out" | grep -q "optional adaptive planning/testing/review capabilities" || { echo "FAIL: doctor should describe superpowers as adaptive optional capabilities"; echo "$out"; exit 1; }
+if echo "$out" | grep -q "skill chain"; then
+  echo "FAIL: doctor must not advertise a fixed skill chain"
+  echo "$out"
+  exit 1
+fi
 echo "$out" | grep -q "code-review-graph: missing" || { echo "FAIL: should report missing codegraph"; echo "$out"; exit 1; }
 echo "$out" | grep -q "Figma fidelity: missing" || { echo "FAIL: should report missing figma fidelity skill"; echo "$out"; exit 1; }
 echo "$out" | grep -q "Adversarial review: built-in" || { echo "FAIL: should report built-in adversarial review fallback"; echo "$out"; exit 1; }

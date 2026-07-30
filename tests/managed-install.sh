@@ -54,8 +54,8 @@ manifests = (
 print(",".join(json.loads((root / path).read_text(encoding="utf-8"))["version"] for path in manifests))
 PY
 )"
-[ "$release_versions" = "0.13.0,0.13.0,0.13.0" ] || \
-  fail "release manifests must all be 0.13.0, found $release_versions"
+[ "$release_versions" = "0.13.1,0.13.1,0.13.1" ] || \
+  fail "release manifests must all be 0.13.1, found $release_versions"
 python3 - "$ROOT" <<'PY'
 import json
 import pathlib
@@ -78,8 +78,8 @@ marketplace = json.loads((root / ".claude-plugin/marketplace.json").read_text(en
 marketplace_description = marketplace["plugins"][0]["description"]
 assert "适应式" in marketplace_description, marketplace_description
 PY
-grep -q '当前 stable release 为 `v0.13.0`' "$ROOT/README.md" || \
-  fail "README stable release must be v0.13.0"
+grep -q '当前 stable release 为 `v0.13.1`' "$ROOT/README.md" || \
+  fail "README stable release must be v0.13.1"
 
 python3 - "$ROOT" "$SOURCE" <<'PY'
 import json

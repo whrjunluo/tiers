@@ -10,7 +10,7 @@ printf 'old skill\n' > "$CODEX_HOME/skills/dev-workflow/SKILL.md"
 bash "$HERE/bin/install-codex" --codex-home "$CODEX_HOME" --yes >/dev/null
 
 version="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$HERE/.codex-plugin/plugin.json")"
-[ "$version" = "0.13.0" ] || { echo "FAIL: expected release version 0.13.0, got $version"; exit 1; }
+[ "$version" = "0.13.1" ] || { echo "FAIL: expected release version 0.13.1, got $version"; exit 1; }
 for installer in "$HERE/bin/install-codex" "$HERE/bin/install-cursor" "$HERE/bin/install-trae"; do
   if grep -q 'L1 完整 skill 链' "$installer"; then
     echo "FAIL: stale fixed-chain companion wording remains in $installer"
