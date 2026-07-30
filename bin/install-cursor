@@ -81,7 +81,7 @@ add_companion() { # $1=repo  $2=display
     npx -y skills@latest add "$1" || echo "  ⚠ 自动安装失败，请手动跑上面的命令。"
   fi
 }
-have_skill_dir '*superpowers*' || add_companion obra/superpowers "superpowers（L1 完整 skill 链）"
+have_skill_dir '*superpowers*' || add_companion obra/superpowers "superpowers（按需需求发现 / TDD / planning / review）"
 have_skill_dir grill-with-docs || add_companion mattpocock/skills "grill-with-docs（内置 grilling 的可选升级）"
 
 echo "✓ Installed dev-workflow for Cursor"

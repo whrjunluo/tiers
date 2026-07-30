@@ -54,8 +54,32 @@ manifests = (
 print(",".join(json.loads((root / path).read_text(encoding="utf-8"))["version"] for path in manifests))
 PY
 )"
-[ "$release_versions" = "0.12.1,0.12.1,0.12.1" ] || \
-  fail "release manifests must all be 0.12.1, found $release_versions"
+[ "$release_versions" = "0.13.0,0.13.0,0.13.0" ] || \
+  fail "release manifests must all be 0.13.0, found $release_versions"
+python3 - "$ROOT" <<'PY'
+import json
+import pathlib
+import sys
+
+root = pathlib.Path(sys.argv[1])
+for relative in (
+    ".claude-plugin/plugin.json",
+    ".codex-plugin/plugin.json",
+    ".cursor-plugin/plugin.json",
+):
+    data = json.loads((root / relative).read_text(encoding="utf-8"))
+    assert "适应式" in data["description"], (relative, data["description"])
+
+codex = json.loads((root / ".codex-plugin/plugin.json").read_text(encoding="utf-8"))
+long_description = codex["interface"]["longDescription"]
+assert "execute clear tasks directly" in long_description, long_description
+assert "skill chain" not in long_description, long_description
+marketplace = json.loads((root / ".claude-plugin/marketplace.json").read_text(encoding="utf-8"))
+marketplace_description = marketplace["plugins"][0]["description"]
+assert "适应式" in marketplace_description, marketplace_description
+PY
+grep -q '当前 stable release 为 `v0.13.0`' "$ROOT/README.md" || \
+  fail "README stable release must be v0.13.0"
 
 python3 - "$ROOT" "$SOURCE" <<'PY'
 import json

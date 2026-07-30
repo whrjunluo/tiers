@@ -155,7 +155,7 @@ add_companion() { # $1=repo  $2=display
     CODEX_HOME="$CODEX_HOME_DIR" npx -y skills@latest add "$1" || echo "  ⚠ 自动安装失败，请手动跑上面的命令。"
   fi
 }
-have_skill_dir '*superpowers*' || add_companion obra/superpowers "superpowers（L1 完整 skill 链）"
+have_skill_dir '*superpowers*' || add_companion obra/superpowers "superpowers（按需需求发现 / TDD / planning / review）"
 have_skill_dir grill-with-docs || add_companion mattpocock/skills "grill-with-docs（内置 grilling 的可选升级）"
 
 CODEX_HOME="$CODEX_HOME_DIR" "$PLUGIN_ROOT/bin/doctor" --codex-home "$CODEX_HOME_DIR" --platform codex || true
