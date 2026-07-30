@@ -37,8 +37,14 @@ fi
 have() { command -v "$1" >/dev/null 2>&1; }
 
 skill_present() {
-  local pattern="$1"
-  find "$CODEX_HOME_DIR/skills" "$TRAE_HOME_DIR/skills" "$HOME/.traecli/skills" "$HOME/.agents/skills" "$HOME/.claude" -maxdepth 6 -type d -name "$pattern" 2>/dev/null | grep -q .
+  local pattern="$1" root
+  for root in "$CODEX_HOME_DIR/skills" "$TRAE_HOME_DIR/skills" "$HOME/.traecli/skills" "$HOME/.agents/skills" "$HOME/.claude"; do
+    [ -d "$root" ] || continue
+    if find "$root" -maxdepth 6 -type d -name "$pattern" -print -quit 2>/dev/null | grep -q .; then
+      return 0
+    fi
+  done
+  return 1
 }
 
 status() {
@@ -69,7 +75,13 @@ for skill in dev-workflow grill-me grilling external-agent; do
 done
 
 superpowers=missing
-skill_present '*superpowers*' && superpowers=ok
+if skill_present '*superpowers*' || {
+  skill_present test-driven-development &&
+  skill_present writing-plans &&
+  skill_present requesting-code-review
+}; then
+  superpowers=ok
+fi
 
 grill_docs=missing
 skill_present grill-with-docs && grill_docs=ok

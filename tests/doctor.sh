@@ -26,6 +26,18 @@ echo "$out" | grep -q "Figma fidelity: missing" || { echo "FAIL: should report m
 echo "$out" | grep -q "Adversarial review: built-in" || { echo "FAIL: should report built-in adversarial review fallback"; echo "$out"; exit 1; }
 echo "$out" | grep -q "No automatic install was run" || { echo "FAIL: doctor must not install by default"; echo "$out"; exit 1; }
 
+mkdir -p \
+  "$CODEX_HOME/skills/test-driven-development" \
+  "$CODEX_HOME/skills/writing-plans" \
+  "$CODEX_HOME/skills/requesting-code-review"
+COMPANION_BIN="$SBOX/companion-bin"
+mkdir -p "$COMPANION_BIN"
+printf '#!/usr/bin/env sh\nexit 0\n' > "$COMPANION_BIN/code-review-graph"
+chmod +x "$COMPANION_BIN/code-review-graph"
+out_companions="$(PATH="$COMPANION_BIN:/usr/bin:/bin:/usr/sbin:/sbin" bash "$HERE/bin/doctor" --repo "$REPO" --codex-home "$CODEX_HOME" --platform codex)"
+echo "$out_companions" | grep -q "Capability level: enhanced" || { echo "FAIL: installed core companion skills plus codegraph should enable enhanced mode"; echo "$out_companions"; exit 1; }
+echo "$out_companions" | grep -q "superpowers: ok" || { echo "FAIL: doctor should recognize installed core companion skill directories"; echo "$out_companions"; exit 1; }
+
 BROKEN_PLUGIN="$SBOX/broken-plugin"
 mkdir -p "$BROKEN_PLUGIN/skills" "$BROKEN_PLUGIN/scripts"
 cp "$HERE/scripts/dependency-doctor.sh" "$BROKEN_PLUGIN/scripts/dependency-doctor.sh"

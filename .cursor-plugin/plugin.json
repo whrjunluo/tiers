@@ -1,6 +1,6 @@
 {
   "name": "dev-workflow",
-  "version": "0.13.1",
+  "version": "0.13.2",
   "description": "适应式开发工作流（L0–L4）：需求清晰直接执行，需求不清按需澄清或挑战，按风险选择验证深度，并支持跨 session 续行、自主进化、codegraph 校准和多模型委派。",
   "author": {
     "name": "elvis"
