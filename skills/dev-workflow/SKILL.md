@@ -60,16 +60,33 @@ description: Use when a development task could change code, behavior, configurat
 
 `<plugin-root>/scripts/workflow-state.sh` 是本次会话唯一的工作流 controller。即使当前工作区正好是 tiers/dev-workflow 自身，工作区里的 `scripts/workflow-state.sh` 也只是**待修改代码**，不得拿它代替安装版 controller；controller 必须从当前已加载 skill 的路径或上述环境变量解析。
 
-显式判级后，按以下短契约执行，后文只解释细节：
+按以下短契约执行，后文只解释细节：
 
 1. 先用 controller 执行 `init` 与 `check`；若存在同目标未完成状态则续行，已封存或 empty slot 用 `start <task> <level>`，Goal 只用 `continue-goal`。需要切换任务时，合法顺序固定为 `suspend <key>` → `start <task> <level>` → 当前任务封存后 `resume <key>`；禁止伪造 complete 或手换 YAML。
-2. L0–L3 必须通过 controller 设置 `task`、`level`、`context.target`、`context.sources`，写入对应理解证据并执行 `understand <evidence>`。`understand` 返回 PASS 之前，禁止任何文件修改，包括测试、spec 和 plan。
-3. 需要 TDD 时，`set phase tdd` 成功之前，禁止新增或修改测试；实现、review 和 complete 也必须继续使用同一个 controller。
-4. controller 不可用、路径无法确认或硬门失败时，输出 BLOCKED/降级原因并停下，不得改用工作区内同名脚本绕过。
+2. 新任务从 `align` 开始。AI 根据用户描述和仓库事实判断 `ready / clarify / challenge`：需求清晰时直接写入理解证据、运行 `understand <evidence>` 并进入 `execute`；只有关键结果不明确时才暂停澄清。
+3. brainstorming、grilling、spec、plan 和 TDD 都是按需能力，不是 tier 自动触发的固定阶段。用户显式指定时必须遵循；未指定时由 AI 按不确定性、风险和可验证性选择。
+4. L0–L3 进入 `execute`、`tdd`、`review` 或完成验证前，understanding 必须有效且仍匹配当前目标范围。实现、review 和 complete 使用同一个 controller。
+5. controller 不可用、路径无法确认或理解/完成硬门失败时，输出 BLOCKED/降级原因并停下，不得改用工作区内同名脚本绕过。
 
 ## 使用时机
 
 每次接到新的开发任务时，先跑决策树确定级别，再按对应步骤执行。
+
+## 适应式意图对齐（默认入口）
+
+先判断意图状态，而不是先选择一条固定 skill 流水线：
+
+```text
+ready     → understand → execute
+clarify   → brainstorming 或逐题澄清 → ready
+challenge → grilling 聚焦未决风险 → ready / BLOCKED
+```
+
+- **ready**：目标、关键行为、边界和验收方式可由用户描述与仓库事实确定。需求清晰时直接进入 `execute`，不要求用户重复批准，也不强制生成 spec/plan。
+- **clarify**：存在会实质改变结果的互斥选择、缺失验收标准或目标与仓库事实冲突。brainstorming 按需使用，每次只问一个真正阻塞的问题。
+- **challenge**：已有方向明确，但存在高风险假设、相互矛盾约束或不可逆动作。grilling 按需使用，只挑战未决风险，不重复盘问已确认内容。
+
+brainstorming 与 grilling 不得因 L1/L2 等级自动串联。用户显式指定某个 skill、TDD 或执行模式时，用户指定优先。AI 可以自主决定命名、局部结构、测试组织和仓库内可推断的低风险实现细节；只有新增权限、发布/部署、删除、付费、凭证/隐私访问、不可逆操作或关键产品选择缺失时才必须暂停。
 
 ## 能力模式与依赖兜底
 
@@ -81,7 +98,7 @@ description: Use when a development task could change code, behavior, configurat
 <plugin-root>/bin/doctor [--repo <repo>] [--install-deps]
 ```
 
-- **base**：只依赖本插件内置流程和必需命令。可以完成判级、spec/plan/TDD/debug/review/verify 的内置协议。
+- **base**：只依赖本插件内置流程和必需命令。可以完成意图对齐、按需澄清、实现、验证与收尾；spec/plan/TDD 都是可选策略。
 - **enhanced**：检测到 superpowers、codegraph 等伴侣能力时，优先调用对应 skill/CLI 增强体验。
 - **full**：额外检测到设计保真、已建图 codegraph 等环境时，开启更完整的客观校验。
 
@@ -95,7 +112,7 @@ description: Use when a development task could change code, behavior, configurat
 
 对抗评审是独立关卡，不绑定某个外部 CLI。目标是让至少一个“反方视角”专门找风险，主流程负责裁决。
 
-**默认策略：外部评审默认关闭。** L0–L4 先完成本地 TDD、影响面检查和内置对抗 checklist；外部 CLI / 平台多模型是用户选择的发布前加固，而不是普通实现或小修复的默认完成门。主流程认为高风险值得额外复审时，可以说明风险、推荐并行运行，但必须由用户明确接受后才设置 `requirements.external_review=true`。
+**默认策略：外部评审默认关闭。** L0–L4 先完成与风险相称的本地验证、影响面检查和内置对抗 checklist；外部 CLI / 平台多模型是用户选择的发布前加固，而不是普通实现或小修复的默认完成门。主流程认为高风险值得额外复审时，可以说明风险、推荐并行运行，但必须由用户明确接受后才设置 `requirements.external_review=true`。
 
 触发规则：
 - L0/L1：默认执行内置 checklist；用户明确要求发布前外部复审时，再执行外部交叉评审。
@@ -154,19 +171,21 @@ python3 <plugin-root>/scripts/external_agent.py \
 
 ---
 
-## 开工前：进化检查 + 强制显式判级 + 续行检查
+## 快速启动：续行、意图与风险
 
-接到任何开发需求，**动手前必须先做这三件事**，不许闷头直接开干：
+接到开发需求后快速完成三项内部判断，不把它们变成用户必须逐项确认的仪式：
 
-1. **进化扫描**（见下方「自主进化」）。读数据区（`learnings.sh` 自动定位），把 `status: pending` 的条目按 `category` 计数；若某 category ≥ 2，先输出固化提案等用户确认，否则保持沉默。
-2. **读续行状态**（见下方「跨 session 续行」）。若检测到未完成任务，先提示用户「继续 / 换新任务」，不要无视。
-3. **显式输出一行判级结论**，格式固定：
+1. **读续行状态**（见下方「跨 session 续行」）。存在未完成且与当前目标不同的任务时才提示「继续 / 换新任务」；同目标直接续行。
+2. **判断意图状态**：`ready / clarify / challenge`。只有后两者存在关键开口时才暂停。
+3. **风险判级**：tier 用于决定验证深度与影响面证据。级别会显著影响执行或用户可能关心时，输出：
 
    ```
    级别 = Lx｜理由 = <一句话，对应决策树哪一问命中>
    ```
 
-   这一行让判断可见、可被用户当场纠正。没有这一行就开始改代码 = 流程违规。
+   清晰的小任务可以在 commentary 中简短说明或内部记录，不因固定格式阻塞执行。判级被用户纠正时仍按自主进化规则记录。
+
+进化扫描是非阻塞维护动作：发现同类纠正达到阈值时提出固化建议，但不应暂停当前清晰任务；只有真正修改全局规则时才等待用户确认。
 
 ### 当前会话两阶段判级
 
@@ -180,12 +199,12 @@ python3 <plugin-root>/scripts/external_agent.py \
 “新增”不自动等于 L1/L2；“位于业务代码附近”、改动文件数、codegraph risk 或某个领域关键词也不能单独定级。**隔离新增可判 L3**：入口显式、旧消费者/路由完全不变、回归边界可由本地契约测试覆盖。**静态资源路径替换可判 L4**：仅替换等价资源地址，不改变渲染逻辑、控制流、API/schema 或消费者语义，并补构建/资源可达性验证。
 
 **判级 tie-breaker（完成当前会话影响面校准后仍拿不准时）：** 在两级之间犹豫，走更严的那级。禁止跳过消费方/契约检查，直接用 tie-breaker 把所有任务推到 L2。
-- L1/L2 之间拿不准 → 按 **L1**（走 SDD）
+- L1/L2 之间拿不准 → 按 **L1**（补完整 acceptance 与边界证据）
 - L2/L3 之间拿不准 → 按**有回归风险**处理，补测试
 - L3/L4 之间拿不准 → 按 **L3**（先复现再改）
 - 跨医生端/患者端等双端，并同时涉及 API、IM 或 SSE 编排的业务闭环 → 默认至少 **L1**；即使后端接口和类型已经存在，也不得按普通接口封装降为 L2。只有改动被证明局限于单端、单一既有调用点且不改变跨端时序时，才允许重新评估为 L2。
 
-宁可多一道流程，不漏一次回归。
+拿不准时增加验证深度，不自动增加对话步骤。
 
 ---
 
@@ -220,17 +239,17 @@ L2 vs L3 的区分不看“是不是新增”这个词：**改变既有行为/�
 
 ## 理解度关卡（各级通用）
 
-动手改代码 / 写测试前，先过一道与本级匹配的理解度自检。共同退出标准：**能否在基本不返工的前提下进入下一步**。拿不准默认走更严的处理（同 tie-breaker）；过不了关卡不是只有"往深挖"一条路——也可能是**判级错了，回去重判**。
+进入 `execute` / `tdd` 前，先过一道与本级匹配的理解度自检。共同退出标准：**目标、关键边界和验收方式是否足以让 AI 自主完成**。`ready` 可直接生成 evidence 并通过；`clarify/challenge` 才暂停处理未决问题。过不了关卡也可能是判级错了，应重新评估。
 
 | 级别 | 动手前要"懂"的对象 | 没懂时 |
 |---|---|---|
 | L0 | 架构边界 / 迁移 / 回滚路径 | 留在 spec/architecture review；边界未锁定不得进入实施 |
-| L1 | 需求 / 设计（决策树分支、边界） | 进 `grilling`；想跳过需用户点头（详见 L1 HARD-GATE） |
+| L1 | 需求 / 设计（决策树分支、边界） | 关键行为不清则 brainstorming；高风险假设未决则 grilling；否则直接 ready |
 | L2 | 改动的影响面 / 回归边界 / 能否写出覆盖测试 | 跑 `codegraph-judge assess` 看 affected flow / test gap，或直接读消费方；**影响面超预期（跨模块/结构性）→ 回去重判级（可能 L1/L0）** |
 | L3 | bug 的真正根因；或隔离新增的消费者/契约边界 | bug 答不上根因就留在 `systematic-debugging`；隔离新增答不上“为何旧路径不受影响”就改按 L2/L1 评估 |
 | L4 | （风险≈0，免） | — |
 
-L0–L3 必须把理解证据写入 `docs/superpowers/.workflow-evidence/`，再运行 `workflow-state.sh understand <仓库相对证据路径>`。证据按 tier 分别包含 architecture 的 `boundaries/migration/rollback`、requirements 的 `acceptance/non_goals`、impact 的 `affected/tests`、root-cause 的 `reproduction/root_cause`；L3 bug 使用 root-cause，L3 隔离新增使用 impact；共同要求有且仅有一个 `result: PASS`。通过后先显示：`理解度 = PASS｜类型 = root-cause｜依据 = 稳定复现 + 根因证据`，或 `理解度 = PASS｜类型 = impact｜依据 = 隔离入口 + 旧消费者不受影响 + 契约测试`。`tdd`、`review`、`business-verify`、`fidelity-verify` 与 `complete` 都会重新校验 scope/evidence hash，目标、范围、requirements 或证据变化后必须重新理解，不能只改 status。
+L0–L3 把理解证据写入 `docs/superpowers/.workflow-evidence/`，再运行 `workflow-state.sh understand <仓库相对证据路径>`。证据按 tier 分别包含 architecture 的 `boundaries/migration/rollback`、requirements 的 `acceptance/non_goals`、impact 的 `affected/tests`、root-cause 的 `reproduction/root_cause`；L3 bug 使用 root-cause，L3 隔离新增使用 impact；共同要求有且仅有一个 `result: PASS`。清晰任务的 evidence 可由 AI 根据描述与仓库事实直接生成，它不等于用户审批。`execute`、`tdd`、`review`、`business-verify`、`fidelity-verify` 与 `complete` 都会重新校验 scope/evidence hash，目标、范围、requirements 或证据变化后必须重新理解，不能只改 status。
 
 同一 task/target 发生 L3→L1 等重判时，不重写已通过的根因。新 evidence 仍补齐当前 level 的必需字段，并用 `reuses:` 指向上一份 evidence；controller 会校验稳定 objective、旧 kind 与两个文件 hash：
 
@@ -255,7 +274,7 @@ reuses: docs/superpowers/.workflow-evidence/root-cause.txt
 small-fix 只压缩重复流程，不压缩真实性：
 
 - L3→L1 复用 root-cause，只补新增 acceptance/non-goals；这份补充就是轻量 spec，豁免 L1 的完整 brainstorm/grill/spec/plan 文档链。
-- TDD 仍先红后绿。验证运行目标测试，再从 typecheck/lint/build 中选一个能覆盖本次风险的必要门；只有共享基础设施、配置或影响面扩大时才跑全量四连。
+- 能稳定复现的 bug 优先 Red/Green；其他任务选择能覆盖风险的验证方式。再从目标测试、typecheck、lint、build、浏览器或请求演练中选择必要门；只有共享基础设施、配置或影响面扩大时才跑全量四连。
 - codegraph 对高风险业务最多跑一次；不可用时保持既有人工影响面降级。
 - 用户显式选择外部复审时，冻结 diff 后可与 business verification 并行，墙钟取两者最大值；未选择时不启动 provider。
 - 用户明确关注速度时优先判断是否符合 small-fix，不先启动 standard 长评审。用户要求停止时立即终止 reviewer、保存 terminated evidence，并停止后续门禁。
@@ -298,7 +317,7 @@ small-fix 只压缩重复流程，不压缩真实性：
 >
 > 状态机（L1 及所有高风险业务 L2/L3 强制）：设置 `requirements.business=true`，收尾进入 `business-verify`；若同时有设计稿，再设置 `requirements.fidelity=true` 并进入 `fidelity-verify`。业务闭环不再自动设置 `requirements.external_review=true`；用户明确要求发布前外部复审时才设置它。证据文件齐全后只能用 `workflow-state.sh complete` 完成，禁止直接 `set phase done`。
 
-`business-verify` 未完成只阻塞 `done`、merge、ship、deploy 和“业务已闭环”声明；代码已通过目标 TDD 与必要静态门后，可以创建本地 **checkpoint commit** 保存工作。commit 后状态仍停在 `business-verify`，final 必须明确未闭合证据，不能把“已提交”写成“已完成”。
+`business-verify` 未完成只阻塞 `done`、merge、ship、deploy 和“业务已闭环”声明；代码已通过目标验证与必要静态门后，可以创建本地 **checkpoint commit** 保存工作。commit 后状态仍停在 `business-verify`，final 必须明确未闭合证据，不能把“已提交”写成“已完成”。
 
 ---
 
@@ -325,7 +344,7 @@ L2 及以上、或判级拿不准时，跑 codegraph 守卫获取客观信号；
 
 **图风险背离固化规则：** codegraph 只用于校准当前任务的代码影响面，不能替代业务风险判断。若快照混入历史提交或脏改动，必须先锁定本任务 base 重跑；仍无法隔离时，改用人工影响面审查并记录降级原因。无论图风险多低，都不得据此降级 API、IM、订单等高风险业务闭环；反之，也不得因无关历史改动抬高图风险而机械升级。
 
-**TDD 靶向**：detect-changes 点名的 untested 函数 = TDD 首批测试目标。
+**验证靶向**：detect-changes 点名的 untested 函数优先进入回归测试；若选择非 TDD 验证，必须说明替代证据如何覆盖该缺口。
 
 **打通自主进化**：若图风险与你判级明显背离（判 L4 但 risk=0.55），按一次「判级被数据纠正」记入：
 ```
@@ -336,90 +355,50 @@ L4 微调不跑（风险≈0，白跑）。
 
 ---
 
-## L0 — 大型改造（gstack 完整 sprint）
+## Tier 只决定风险与验证深度
 
-**触发条件：** 跨多模块重构、架构迁移、大范围技术债清理。
+tier 只决定风险与验证深度，不再决定固定对话或 skill 顺序。任何级别都先走意图路由；`ready` 可以直接 `understand → execute`，`clarify/challenge` 才调用对应能力。
 
-**执行步骤：**
-1. 用强制提问重新审视问题范围，避免过度工程（若有 `/office-hours` 工具则用）
-2. 战略范围分析，确认值不值得做、做多少（若有 `/plan-ceo-review` 则用）
-3. 架构方案验证，识别风险点和测试需求（若有 `/plan-eng-review` 则用）
-4. 用户已授权某个外部 Agent 时，可用 `external-agent` 调 `agy` / `cursor-agent` / `grok` 做一次独立架构挑战；输出只作证据，主 Agent 负责核验与决策
-5. 实现阶段：按 plan 拆分，每个子任务可独立用 worktree + 并行 Agent
-6. 真实浏览器测试，自动生成 fix commit（若有 `/qa` 工具则用）
-7. CI 自动化 + PR 创建（若有 `/ship` 工具则用）
+### L0 — 架构 / 迁移风险
 
-**注意：** L0 改造必须拆分为可独立合并的子任务，不要做一个超大 PR。
+跨多模块重构、架构迁移或大范围技术债清理。理解证据需要边界、迁移和回滚。spec/plan 通常有价值，但如果这些内容已经由用户或仓库文档明确，AI 可以复用而不重复生成。执行前识别可独立交付单元；高风险假设才按需 grilling。
 
----
+### L1 — 完整流程 / 多分支设计
 
-## L1 — 大功能（SDD → TDD）
+新增完整模块、用户流程或跨模块编排。理解证据需要 acceptance 与 non-goals。需求清晰且验收完整时可以无 spec/plan 直接 `execute`；存在互斥产品选择时按需 brainstorming，存在高风险方案假设时按需 grilling。
 
-**触发条件：** 新增模块、新增完整用户流程、跨多文件的全新设计。
+### L2 — 共享行为 / 消费者变化
 
-> ⛔ **HARD-GATE（L1 强制时序，优先级高于被插入 skill 自身的终态指令）**
-> 本段约束 `execution.profile=standard`。已经按「小修复快速通道」逐项证明资格、且仅因同目标 acceptance 扩展从 L3 重判 L1 的任务，按 fast-path 章节复用根因并使用轻量 requirements evidence，不重复完整 SDD 文档链。
-> `brainstorming` skill 的终态指令是「下一步 invoking writing-plans，不要调用其他 skill」——**这条对 L1 不成立，必须无视**。L1 在 brainstorming 之后、写/定稿 spec 之前，**必须先通过「理解度关卡」**，禁止从 brainstorm 直接跳到 spec/plan。
-> **关卡判定**：摆出决策树各分支已落到的结论、识别到的边界情况、仍未问清的开口，自评对需求的理解度（能否写出基本不返工的 spec）。
-> - **理解不足，或拿不准** → 进 `grilling` 追问，收敛到理解足够才退出。**未通过关卡禁止写 spec / 调 `writing-plans` / 建 specs 目录。**
-> - **自评已足够**（决策树全分支有结论、边界已探、无开口）→ 仍须**显式向用户提议「理解已足够，建议跳过深度 grill 直接写 spec」并取得用户点头**，方可跳过 grill。未经检验的信心不算通过；自己拍板跳过 = 流程违规。
-> 自检红旗：当你发现自己"准备写 spec / 准备调 writing-plans / 准备建 specs 目录"，但**本任务还没过理解度关卡**——立即停下，回到关卡。
+修改既有共享逻辑、契约或消费者。重点是影响面和回归验证，而不是轻量 spec 仪式。读消费方或 codegraph 足以证明边界后直接执行；影响面超预期时重判。
 
-**执行步骤：**
-1. `brainstorming` skill（若可用）— 澄清需求，提出 2-3 方案，用户确认，起草设计文档到 `docs/superpowers/specs/`。若不可用，执行内置 brainstorm 协议：读项目上下文 → 提出 2-3 个方案和推荐项 → 向用户确认范围 → 写一份简短 spec 到同目录。
-2. **理解度关卡（必经）** — 按上方 HARD-GATE 判定：理解不足/拿不准 → 进第 3 步 grill；自评足够 → 向用户提议跳过、**取得点头后**直接进第 4 步。
-3. **`grilling` skill（理解度不足时触发，本插件内置；`grill-me` 保留为显式调用兼容入口）** — 对着设计文档追问，逐个解决决策树分支、暴露边界情况，把答案回填进文档，理解收敛达标才退出。
-   > 内置 `grilling` 是零依赖基线。若用户自行装了更强的追问 skill（如 `mattpocock/skills` 的 `grill-with-docs`，锚定 CONTEXT.md/ADR、边问边更新文档），则优先用它。
-4. `writing-plans` skill（若可用）— 基于已收敛的设计文档写 plan 到 `docs/superpowers/plans/`。若不可用，执行内置 plan 协议：列文件影响面、逐任务写 Red/Green/Refactor 步骤、每步给命令和验收点。
-5. **计划后的执行方式选择（一次）** — plan 完成、理解度通过后、开始任何 TDD 测试之前，host 向用户展示 `single` 与 `multi-agent`，给出推荐和可核查依据；使用 `workflow-state.sh choose-execution <single|multi-agent>` 记录。初始选择只在 plan 阶段发生，并绑定当前 plan hash；plan 改变时用 `workflow-state.sh choose-execution reset "<audit reason>"` 回到 plan 后重新选择。没有 plan 的 L2/L3 短任务和 L4 保留 implicit single；小任务或相互依赖的改动默认推荐 `single`。
-6. **原生优先交接与回退** — 选择 `multi-agent` 时，host 优先使用 Codex/Claude Code 的原生子代理、模型策略与 worktree 隔离；插件不创建 worktree、branch、worker manifest，不跟踪 worker 生命周期，也不负责 merge 或 cleanup。集成会话仍负责最终 diff、冲突处理、测试与完成证据。原生能力不可用、失败或用户禁用时，host 在 `phase=tdd` 用 `workflow-state.sh choose-execution single "<fallback reason>"` 明确回退为当前会话顺序执行。外部 CLI 委派仍须显式授权，shared-checkout 委派不得描述为隔离并行写入。
-7. `test-driven-development` skill（若可用）— 先写失败测试，再实现，测试通过后提交。若不可用，执行内置 TDD 协议：先写最小失败测试并确认失败原因正确，再写实现，最后跑目标测试和全量测试。
-8. `requesting-code-review` skill（若可用）— 请求代码审查；随后按「对抗评审关卡」选择 provider。若 review skill 不可用，执行内置 review checklist：检查行为回归、缺失测试、安装/降级路径、文档承诺是否与实现一致。
-9. 若涉及业务闭环，按「业务闭环验收关卡」完成真实请求与守卫演练；缺证据不得标 done。
-10. `verification-before-completion` skill（若可用）— 验证功能符合 spec 后关闭任务。若不可用，执行内置 verification checklist：重跑相关测试、演练缺依赖场景、确认 README/skill/脚本口径一致。
-11. 写入本地证据文件及 `evidence.*` 字段，运行 `workflow-state.sh complete`；未通过完成门则保持当前 phase。
+### L3 — 已知 bug / 隔离新增
 
-> L0 的范围审视/架构验证阶段同样可以用 `grilling` 追问设计；L2 只有轻量 spec，一般不必；L3/L4 无设计文档，跳过。
+bug 需要根因，隔离新增需要消费者与契约边界。能稳定复现的 bug 和共享契约变化优先 TDD；无法单元复现或只适合集成验证时，选择足以证明结果的替代验证方式并说明理由。
 
----
+### L4 — 无逻辑影响微调
 
-## L2 — 中型迭代（轻量 spec → TDD）
+文案、样式或等价静态资源路径替换。直接修改并执行与风险匹配的最小验证；有设计源时仍执行保真验收。
 
-**触发条件：** 修改既有共享逻辑、契约或消费者，存在真实回归面，但不是完整新模块/流程。`≥3 文件`只能提示检查影响面，不能单独触发 L2。
+## 验证策略（TDD 按需）
 
-**执行步骤：**
-1. 写一段简短的需求说明（不需要完整 brainstorming，3-5 句话描述目标和边界）
-2. **理解度关卡（轻量，见上）** — 一句话自检：谁在消费这块 / 回归边界在哪 / 能写出覆盖测试吗？拿不准 → `codegraph-judge assess` 或读消费方；影响面超预期 → 回去重判级。
-3. `test-driven-development` skill（若可用）— 先写覆盖改动点的失败测试；若不可用，走内置 TDD 协议：先红、再绿、再清理。
-4. 实现，让测试通过
-5. `requesting-code-review` skill 可选；默认完成内置 checklist。用户已明确选择外部复审时，外部评审与其证据门才强制执行；不得把内置 checklist 写成外部 quorum
-6. 若涉及业务闭环，按「业务闭环验收关卡」完成真实请求与守卫演练；缺证据不得标 done
-7. 高风险业务 L2 维护 workflow-state，写入证据文件后运行 `workflow-state.sh complete`
+TDD 按风险选择，不再是所有代码、配置和文档任务的固定执行顺序：
 
----
+- 已知 bug、共享契约变化、纯逻辑且可稳定复现的行为，优先用 Red/Green。
+- 配置、文档、生成文件、探索性改造或集成环境行为，可以使用静态检查、构建、契约检查、浏览器演练、真实请求或测试后补。
+- 用户明确要求 TDD 时，必须严格 test-first，并使用 `phase=tdd`。
+- 其他任务使用 `phase=execute`。完成前必须记录验证命令、成功结果、覆盖风险和残余风险。
 
-## L3 — Bug 修复 / 隔离新增（根因或边界优先）
+`evidence.tests` 为兼容字段，语义是“验证证据”，命令不必名为 test；`build`、`lint`、`typecheck`、浏览器脚本或接口验证都可接受，只要能证明本次目标。
 
-**触发条件：** 线上问题、行为回归、测试失败的已知 bug；或入口显式、旧消费者/路由完全不变、可用局部契约测试封住回归面的隔离新增。
+## 执行方式（AI 自主，用户可覆盖）
 
-**执行步骤：**
-1. bug 使用 `systematic-debugging` 定位根因；隔离新增列出显式入口、旧消费者/路由不变的证据与本地测试边界。
-2. **根因/边界关卡** — bug 自检真正根因；隔离新增自检是否真的没有既有消费者回归面。任何共享契约或旧路径变化都重判 L2/L1。
-3. bug 写一个能复现问题的失败测试；隔离新增先写覆盖显式入口、旧路由不变和能力边界的失败契约测试（先红）。
-4. 修复，让测试变绿
-5. 若修复涉及业务闭环，按「业务闭环验收关卡」补跑守卫、真实请求、错误态演练；缺证据不得标 done
-6. 高风险业务 L3 维护 workflow-state，写入证据文件后运行 `workflow-state.sh complete`
-7. 确认没有引入新回归后提交
+默认 `single`，不需要用户或 AI 额外调用 `choose-execution`。即使存在 plan，未显式选择时仍按 single 执行，plan 可继续细化而不触发重选。
 
----
+只有任务能拆成真正独立的并行单元时，AI 才选择 `multi-agent`；用户可以覆盖 AI 的选择。multi-agent 必须有真实 plan，并用 `workflow-state.sh choose-execution multi-agent` 绑定 plan hash。宿主原生能力、模型策略与 worktree 隔离原生优先；插件不创建 manifest、worktree、branch 或 worker 生命周期。集成会话负责最终 diff、冲突处理、验证和完成证据。
 
-## L4 — 文案/样式微调（直接写）
+原生能力不可用或失败时，在 `phase=execute` 或 `phase=tdd` 运行 `workflow-state.sh choose-execution single "<fallback reason>"` 回退顺序执行。外部 CLI 委派仍须显式授权；shared-checkout / 共享 checkout 不得描述为隔离并行写入。
 
-**触发条件：** 纯 UI 文字、颜色、间距调整，不涉及任何逻辑变化。
-
-**执行步骤：**
-1. 直接修改，无需 spec 或测试
-2. 视觉确认改动符合预期后提交
+所有级别最后按适用条件完成本地 review、business/fidelity/external-review 证据，并运行 `workflow-state.sh complete`。
 
 ---
 
@@ -446,7 +425,7 @@ python3 <plugin-root>/scripts/external_agent.py --agent <name> --cd "$PWD" \
 - **交叉审核** → `--cross-review <a>,<b>`，runner 冻结同一产物、计算 hash，并只在 **≥2 个不同家族成功返回**时输出 `quorum=true`；主 Agent 汇总裁决。
 - 派之前 `--list` 查可用性；`--SESSION_ID` 多轮续接。
 
-**纪律**：委派不降级流程——判级、理解度关卡、TDD、人工评审仍由本工作流主导；agent 产出是证据、不是免检的最终答案，必须过本级关卡校验。`--mode delegate`（可写）须用户授权、且只在 `--cd` 内。`--model` 非用户明确指定不要传。
+**纪律**：委派不降低结果要求——判级、理解度、验证与最终裁决仍由主流程负责；agent 产出是证据、不是免检的最终答案。`--mode delegate`（可写）须用户授权、且只在 `--cd` 内。`--model` 非用户明确指定不要传。
 
 ---
 
@@ -458,7 +437,7 @@ python3 <plugin-root>/scripts/external_agent.py --agent <name> --cd "$PWD" \
 | 新增完全隔离的 provider adapter，显式调用且不进入旧路由 | L3（隔离新增，本地契约测试覆盖） |
 | Kimi adapter：`auto_eligible=false`、旧 provider 路由不变 | L3 |
 | 仅将静态资源路径替换为等价 OSS URL，不改渲染/控制流 | L4（构建 + 资源可达性验证） |
-| 新增全新的问卷流程 | L1（新行为，需要 SDD） |
+| 新增全新的问卷流程 | L1（新行为，需要完整 acceptance 与边界） |
 | 把多个 store 合并重构 | L0（结构性重组） |
 | 修复某个按钮点击没反应 | L3（bug） |
 | 改按钮颜色 / 文案 / 间距 | L4 |
@@ -471,7 +450,7 @@ python3 <plugin-root>/scripts/external_agent.py --agent <name> --cd "$PWD" \
 | 复制现有页面改文案做一个新页面 | L4（纯文案）；若新增逻辑分支则 L2 |
 | 修一个偶现的线上 bug | L3（必须先复现再改） |
 | 升级依赖 / 改构建配置 | L2（可能回归），波及面大升 L0 |
-| auth / route guard / API integration / order / IM / prescription / payment / 权限守卫闭环 | L2 起步；新增完整流程或跨模块业务编排升 L1；完成前必须过业务闭环验收、codegraph 证据、外部交叉评审 |
+| auth / route guard / API integration / order / IM / prescription / payment / 权限守卫闭环 | L2 起步；新增完整流程或跨模块业务编排升 L1；完成前必须过业务闭环验收与影响面证据，外部评审仅在用户显式选择时启用 |
 
 ---
 
@@ -490,7 +469,7 @@ python3 <plugin-root>/scripts/external_agent.py --agent <name> --cd "$PWD" \
 ```yaml
 task: 一句话描述当前需求
 level: L1
-phase: spec          # brainstorm | grill | spec | plan | tdd | review | business-verify | fidelity-verify | done
+phase: align         # align | brainstorm | grill | spec | plan | execute | tdd | review | business-verify | fidelity-verify | done
 context:
   repo: /auto-filled/repo
   branch: feat/example
@@ -530,13 +509,12 @@ next: 下一步具体该做什么
 
 **维护约定：**
 1. **开工时**：跑 `<plugin-root>/scripts/workflow-state.sh check`。如果输出「无续行状态」，直接继续判级；如果已有状态，再 `get phase` / `get task` / `get next`。若 phase != done 且非空，提示续行：「检测到未完成的 {level} 任务【{task}】，停在 {phase}，下一步 {next}。继续，还是换新任务？」若用户明确要切换任务，先 `workflow-state.sh suspend <key>`，再从 empty slot `start <task> <level>`；不得覆盖 unfinished state。若已 done，状态不可再 `set` 或重复 `complete`，直接用 `start`。恢复 parked task 使用 `resume <key>`，且 active slot 必须 empty 或 valid sealed。
-2. **定级后**：L0/L1 或高风险 L2/L3 跑 `workflow-state.sh init`（旧 schema 会自动迁移，repo/branch 自动填充），再设置 task、level、phase、context.target、context.sources、context.environment、context.delivery。
-   > L1 阶段流转：`brainstorm` →（理解度关卡）→ 理解不足则 `set phase grill`、收敛后再 `set phase spec`；自评足够且用户点头可直接 `set phase spec`。禁止 brainstorm 不经关卡判定直接跳 spec。
+2. **定级后**：L0/L1 或高风险 L2/L3 跑 `workflow-state.sh init`（旧 schema 会自动迁移，repo/branch 自动填充），再设置 task、level、context.target、context.sources、context.environment、context.delivery。新任务默认 `phase=align`；`ready` 通过 understanding 后进入 `execute`，`clarify/challenge` 才进入可选的 brainstorm/grill。
 3. **声明关卡**：业务闭环设置 `requirements.business=true`；它不再自动设置 `requirements.external_review=true`。用户明确要求发布前外部复审时才设置 `requirements.external_review=true`；设计保真设置 `requirements.fidelity=true`。
 4. **每过一个阶段**：`set phase/next`，有 spec/plan 则设置 artifacts；每项验收先按上述最低格式写进本地证据目录，再 `set evidence.<field> <path>`。
 5. **收尾**：普通任务停在 `review`，业务任务停在 `business-verify`，设计任务停在 `fidelity-verify`。运行 `<plugin-root>/scripts/workflow-state.sh complete`；脚本验证上下文、证据格式和真实业务环境。只有显式设置 `requirements.external_review=true` 时，才额外验证当前仓库 24 小时内的 standard 双家族 quorum 或显式 small-fix 单成功 degraded evidence；随后写入 repository fingerprint 与 `requirements_sha256` seal 再进入 `done`。sealed 状态不可修改，requirements 手工降级或 phase 解封会使 `check` 失败；后续仓库继续开发或自然超过 24 小时不会推翻历史完成。`set phase done` 永远拒绝。
 
-**Goal 模式：** 只有用户已经设置 Goal 时才运行 `workflow-state.sh goal "<objective>"`；tiers 不得自行创建 Goal。自动续行使用 `continue-goal "<objective>"`，显示 `目标续行 = 第 N 次｜phase = tdd｜理解度 = 复用`。相同 objective 只增加 continuation 并保留 checkpoint；objective 发生变化时清空 checkpoint，并把 understanding 重置为 `pending`。状态只保存 objective SHA-256，不保存目标原文。单次续行结束、token 接近上限或代码写完都不等于 Goal 完成。
+**Goal 模式：** 只有用户已经设置 Goal 时才运行 `workflow-state.sh goal "<objective>"`；tiers 不得自行创建 Goal。自动续行使用 `continue-goal "<objective>"`，显示 `目标续行 = 第 N 次｜phase = execute｜理解度 = 复用`（旧 `tdd` 状态继续兼容）。相同 objective 只增加 continuation 并保留 checkpoint；objective 发生变化时清空 checkpoint，并把 understanding 重置为 `pending`。状态只保存 objective SHA-256，不保存目标原文。单次续行结束、token 接近上限或代码写完都不等于 Goal 完成。
 
 **Goal 自治确认：** 理解度通过后依次执行**提案者 → 反方审查者 → 裁决者**。提案者给出 2–3 个可行方案；反方审查者只找误解、影响面、错误根因和越界动作；裁决者逐条处理后给出选择、依据、假设与残余风险。结果只有 **PASS → REVISE → BLOCKED**：`REVISE` 修改提案后重审，最多两轮且保持 pending；只有最终 PASS 才能写 confirmation artifact，无法收敛或越界则 BLOCKED。
 
@@ -583,9 +561,9 @@ reviewer provenance 只能是 `external-cross-review`、`same-model-fresh-contex
 
 hook 只是"提醒"不是"代劳"——它从不自动写记录，记不记永远由我执行 `add`。这是本机制保留的人工环节，也保证了去掉 hook（如 Cursor）功能依旧完整。
 
-### 检查与提案（开工时触发）
+### 检查与提案（非阻塞维护）
 
-每次本 skill 被调用，作为「开工前」第 1 步：跑 `<plugin-root>/scripts/learnings.sh ready`（等价于按 `category` 数 `pending`）-> 任一 category ≥ 2 即输出提案，否则沉默：
+本 skill 被调用时可以运行 `<plugin-root>/scripts/learnings.sh ready`（等价于按 `category` 数 `pending`）。任一 category ≥ 2 时输出提案，否则沉默；提案不暂停当前 `ready` 任务，除非本次目标就是修改全局规则：
 
 > 📈 工作流进化提案：`<category>` 类已被你纠正 N 次（项目 A、项目 B）。建议把「<具体规则>」固化进边界表 / tie-breaker。确认固化吗？
 

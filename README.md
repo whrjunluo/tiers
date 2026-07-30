@@ -2,13 +2,14 @@
 
 [![CI](https://github.com/whrjunluo/tiers/actions/workflows/ci.yml/badge.svg)](https://github.com/whrjunluo/tiers/actions/workflows/ci.yml)
 
-> 按风险与验证深度给开发任务分级（L0–L4）并路由到对应工作流的 Claude Code / Codex / Cursor / TRAE 开发工作流。Claude Code 里通过 `/` 菜单使用；Codex、Cursor 和 TRAE 里会在开发需求中自动触发。
+> 按风险与验证深度给开发任务分级（L0–L4），由 AI 根据需求清晰度自主选择澄清、实现与验证方式的 Claude Code / Codex / Cursor / TRAE 开发工作流。Claude Code 里通过 `/` 菜单使用；Codex、Cursor 和 TRAE 里会在开发需求中自动触发。
 
-接到一个开发需求，先判它属于哪一级（从 L0 大型改造到 L4 文案微调），再走对应的工作流——减少“小改动当大事做”的过度工程，也减少“大改动当小事做”的漏测回归。插件还能跨 session 续行、按你的纠正自我进化，并可选接入 codegraph 做客观判级。
+接到开发需求后，AI 先判断目标是否清晰：清晰就直接执行，不清晰才按需 brainstorming，方案高风险或自相矛盾才按需 grilling。tier 只决定风险分析和验证深度，不再决定固定步骤。插件还能跨 session 续行、按你的纠正自我进化，并可选接入 codegraph 做客观判级。
 
 ## 它能做什么
 
 - **分级决策树（L0–L4）+ 判级加固**：显式判级输出、tie-breaker（拿不准走更严级别）、边界示例表。
+- **适应式意图对齐**：`ready / clarify / challenge` 路由；需求清晰直接 `execute`，brainstorming、grilling、spec、plan 和 TDD 均按需使用。
 - **跨 session 续行 + 完成证据门**：L0/L1 与高风险业务 L2/L3 维护项目状态；测试、真实请求、codegraph、外部评审和残余风险证据不齐时，脚本拒绝进入 done。
 - **跨项目自主进化**：你纠正判级 → 积累 → 同类够阈值 → 提案把规则固化进 skill（人工放行）。
 - **codegraph 判级集成**：装了 `code-review-graph` 时用客观风险分校准级别；没装则自动降级为纯人工判级。
@@ -150,7 +151,7 @@ bash bin/update --pull --codex
 bash bin/doctor --repo <你的项目路径>
 ```
 
-正式版本的维护顺序是：实现合并并通过 CI/外部评审后，在目标 commit 上创建 annotated semver tag，再创建 GitHub Release，最后用干净临时 HOME 跑一次 GitHub stable bootstrap。stable 找不到正式 tag 时会明确失败，不会退回 `main`。
+正式版本的维护顺序是：实现合并并通过 CI 与适用的评审后，在目标 commit 上创建 annotated semver tag，再创建 GitHub Release，最后用干净临时 HOME 跑一次 GitHub stable bootstrap。stable 找不到正式 tag 时会明确失败，不会退回 `main`。
 
 ---
 
@@ -178,13 +179,23 @@ bash bin/init [--repo <项目路径>] [--yes]
 帮我给订单列表加一个批量导出
 ```
 
-插件会先判级、输出一行结论，再按对应流程执行：
+插件会先做意图和风险判断。级别会显著影响执行时，输出一行结论：
 
 ```text
 级别 = L2｜理由 = 改已有逻辑，有回归风险
 ```
 
-判级采用“当前会话初判 → 影响面校准”两阶段：只看本次目标、本任务 base、实际消费者/契约和测试边界。仓库历史复杂度、文件数量、业务关键词或“新增”本身都不能机械触发 L2；检查后证据变化时会自动重判并解释原因。完全隔离、旧路由不变的显式新增可按 L3；只替换等价静态资源路径且运行逻辑不变可按 L4。
+意图状态为：
+
+```text
+ready     → understand → execute
+clarify   → brainstorming 或逐题澄清 → ready
+challenge → grilling 聚焦未决风险 → ready / BLOCKED
+```
+
+清晰需求直接进入 `execute`，不要求重复确认、spec 或 plan。brainstorming 与 grilling 按需使用，不会固定串联。TDD 按需、按风险选择：稳定 bug 和共享契约优先 Red/Green；配置、文档、生成文件或集成环境任务可以使用构建、静态检查、浏览器或真实请求验证。用户明确指定 TDD 时严格 test-first。
+
+判级采用“当前会话初判 → 影响面校准”两阶段：只看本次目标、本任务 base、实际消费者/契约和验证边界。仓库历史复杂度、文件数量、业务关键词或“新增”本身都不能机械触发 L2；检查后证据变化时会自动重判并解释原因。tier 只决定风险与验证深度。完全隔离、旧路由不变的显式新增可按 L3；只替换等价静态资源路径且运行逻辑不变可按 L4。
 
 如果新会话没有自动判级，通常是 Codex 还没重新加载 skill 索引。先重启 Codex；排查时再临时点名 `dev-workflow`，看 skill 是否已安装成功。
 
@@ -200,7 +211,7 @@ bash bin/doctor --repo <项目路径>
 
 | 模式 | 含义 |
 |---|---|
-| `base` | 只依赖本插件内置 skill 与必需命令；L1/L2/L3 走内置 brainstorm / plan / TDD / debugging / review / verify 协议 |
+| `base` | 只依赖本插件内置 skill 与必需命令；支持适应式意图对齐、按需澄清、实现、验证与收尾 |
 | `enhanced` | 检测到 superpowers、codegraph 等增强能力；优先调用对应 skill/CLI |
 | `full` | 额外具备设计保真、已建图 codegraph 等能力；可做更完整客观校验 |
 | `broken` | 缺少 bash / awk / python3 / git 或本插件内置 skill 不完整 |
@@ -264,13 +275,15 @@ python3 <plugin-root>/scripts/external_agent.py \
 
 外部 standard 评审正常失败后，平台 host 才能用两个不同模型的只读子代理形成正式 fallback。两个 reviewer 必须共享同一 repository fingerprint 与外部评审 prompt artifact hash（平台 `prompt_sha256` 必须等于该 artifact hash），分别使用 `correctness-regression` / `security-degradation` 角色；报告引用外部失败文件及其 SHA-256，并通过 `scripts/platform_review_contract.py` 校验。`external_agent.py` 本身不会静默启动平台子代理，平台调度与裁决由 host 负责。
 
-### Plan 后选择执行方式
+### AI 自主选择执行方式
 
-在 plan 已完成、理解度通过、且尚未开始 TDD 测试时，host 只进行一次 `choose-execution`：向用户展示 `single` 和 `multi-agent`、说明推荐及依据，然后运行 `workflow-state.sh choose-execution <single|multi-agent>`。选择绑定当前 plan SHA-256；plan 改变时，使用 `workflow-state.sh choose-execution reset "<audit reason>"` 回到 plan 后重新选择。没有 plan 的 L2/L3 短任务和 L4 保持 `mode=single`、`choice_status=undecided` 的兼容路径。
+默认 `single`，无需额外调用 `choose-execution`。没有 plan 的 L0–L4，以及有 plan 但未显式选择的任务，都可以按默认 single 进入 `execute`；用户可以覆盖 AI 的执行选择。
 
-`multi-agent` 是 **宿主原生优先**：Codex 或 Claude Code 负责实际的子代理、模型策略、worktree 隔离、结果收集与清理；插件只记录用户选择和 plan 绑定，不创建 manifest、worktree、branch 或 worker 生命周期。集成会话负责最终 diff、冲突处理、测试、review 和完成证据。依赖强、并行收益不明确或宿主不能隔离的任务默认选择 `single`。
+只有任务能拆成真正独立的并行单元时才选择 `multi-agent`。multi-agent 必须有真实 plan，并运行 `workflow-state.sh choose-execution multi-agent` 绑定当前 plan SHA-256；plan 改变时使用 `workflow-state.sh choose-execution reset "<audit reason>"` 重新评估。
 
-原生能力不可用、失败或被用户禁用时，host 仅在 `phase=tdd` 运行 `workflow-state.sh choose-execution single "<fallback reason>"`，明确回退为当前会话顺序执行。外部 CLI 委派仍需显式授权；共享 checkout 的外部委派不能描述为隔离的并行写入。
+`multi-agent` 是 **宿主原生优先**：Codex 或 Claude Code 负责实际的子代理、模型策略、worktree 隔离、结果收集与清理；插件不创建 manifest、worktree、branch 或 worker 生命周期。集成会话负责最终 diff、冲突处理、验证、review 和完成证据。
+
+原生能力不可用或失败时，host 在 `phase=execute` 或 `phase=tdd` 运行 `workflow-state.sh choose-execution single "<fallback reason>"`，明确回退为当前会话顺序执行。外部 CLI 委派仍需显式授权；shared-checkout / 共享 checkout 的外部委派不能描述为隔离的并行写入。
 
 ## 脚本路径
 
@@ -293,21 +306,21 @@ python3 <plugin-root>/scripts/external_agent.py \
 
 业务、请求与保真证据的 `result:` 必须有且仅有一行，内容为 `result: PASS`；仅有非空结果、写入失败结果或同时写入冲突结果都不会通过完成门。请求证据另外记录 `method:`、`url:` 和三位 `status:`，状态码按被验证路径的预期填写，不限定为 2xx。
 
-L0–L3 在进入执行 phase 前还必须通过 `understand`：L0 提交架构边界/迁移/回滚证据，L1 提交需求验收/非目标，L2 提交影响面/测试边界；L3 bug 提交稳定复现/根因，L3 隔离新增提交影响面/测试边界。状态保存 scope 与 evidence SHA-256，手改 `status` 或替换证据不能绕过。Goal 模式只接管用户已创建的目标；objective 原文不落盘，相同目标续行复用有效理解度，目标变化会重置为 `pending`。
+L0–L3 在进入 `execute` / `tdd` 等执行 phase 前通过 `understand`：L0 提交架构边界/迁移/回滚证据，L1 提交需求验收/非目标，L2 提交影响面/验证边界；L3 bug 提交稳定复现/根因，L3 隔离新增提交影响面/验证边界。清晰任务的 evidence 可由 AI 根据用户描述和仓库事实直接生成，不等于用户审批。状态保存 scope 与 evidence SHA-256，手改 `status` 或替换证据不能绕过。Goal 模式只接管用户已创建的目标；objective 原文不落盘，相同目标续行复用有效理解度，目标变化会重置为 `pending`。
 
-同一 task/target 从 L3 重判 L1 时，新 requirements evidence 可用 `reuses:` 引用原 root-cause，controller 会校验 objective 与两个 evidence hash。符合“稳定复现、单目标、预计生产改动 ≤3 文件、无 API/schema/权限/迁移/跨端时序变化”的任务可显式设置 `execution.profile small-fix`：保留 root-cause、Red/Green 和真实业务验收，只省略重复 spec/plan、重复全量四连。外部评审默认关闭；用户明确要求发布前外部复审时才设置 `requirements.external_review=true`，并在本地测试完成后并行运行。business verify 未完成仍不得称 done/ship，但不阻塞已通过目标测试的本地 checkpoint commit。
+同一 task/target 从 L3 重判 L1 时，新 requirements evidence 可用 `reuses:` 引用原 root-cause，controller 会校验 objective 与两个 evidence hash。符合“稳定复现、单目标、预计生产改动 ≤3 文件、无 API/schema/权限/迁移/跨端时序变化”的任务可显式设置 `execution.profile small-fix`：保留 root-cause 和真实业务验收，并选择与风险相称的目标验证。外部评审默认关闭；用户明确要求发布前外部复审时才设置 `requirements.external_review=true`，并在本地验证完成后并行运行。business verify 未完成仍不得称 done/ship，但不阻塞已通过目标验证的本地 checkpoint commit。
 
 Goal 模式还要求自治确认：AI 依次作为提案者、反方审查者和裁决者，记录 2–3 个方案、reviewer provenance、最终选择、假设和残余风险。只有 `boundary: safe`、`requires_user: false` 的 PASS artifact 能通过 `workflow-state.sh confirm`；删除数据、强制推送、发布/部署、付费、凭证/隐私和权限操作必须暂停。自治结果不得表述为用户已确认。
 
 ## 分级速查
 
-| 级别 | 典型场景 | 工作流 |
+| 级别 | 典型场景 | 风险与验证重点 |
 |---|---|---|
-| **L0** 大型改造 | 跨模块重构、架构迁移 | 范围审视 → 架构验证 → 实现 → QA → 发布 |
-| **L1** 大功能 | 完整新模块 / 用户流程 / 跨模块编排 | brainstorm → spec → grilling → plan → TDD → review |
-| **L2** 中型迭代 | 改既有共享逻辑、契约或消费者 | 轻量 spec → TDD → 条件评审；高风险业务闭环强制状态/外部评审/证据门 |
-| **L3** Bug / 隔离新增 | 线上回归，或旧消费者与旧路由完全不变的显式新增 | 根因/影响边界 → Red/Green 契约测试 → 修复或实现 |
-| **L4** 无逻辑变化 | 文案、样式、等价静态资源路径替换 | 直接修改；按需做构建/资源可达性验证 |
+| **L0** 大型改造 | 跨模块重构、架构迁移 | 架构边界、迁移、回滚和分阶段验证；澄清 skill 按需使用 |
+| **L1** 大功能 | 完整新模块 / 用户流程 / 跨模块编排 | acceptance、non-goals 与跨模块结果；需求清晰可直接 execute |
+| **L2** 中型迭代 | 改既有共享逻辑、契约或消费者 | 消费者影响面与回归验证 |
+| **L3** Bug / 隔离新增 | 线上回归，或旧消费者与旧路由完全不变的显式新增 | 根因或隔离边界；稳定 bug 优先 Red/Green，其他按风险验证 |
+| **L4** 无逻辑变化 | 文案、样式、等价静态资源路径替换 | 与风险相称的最小验证；有设计源仍做保真验收 |
 
 ## codegraph 集成（可选，三层降级）
 

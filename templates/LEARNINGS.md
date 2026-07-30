@@ -13,7 +13,7 @@
 判级/图风险背离   codegraph 风险分与我判级明显不符
 流程/续行体感     .workflow-state.yaml 维护相关
 流程/tie-breaker  两级拿不准时的默认走向
-流程/阶段跳关     跳过 SDD/TDD 必经关卡（如 brainstorm 后未过理解度关卡就直接 spec/plan）
+流程/阶段跳关     跳过理解、授权或完成证据硬门（澄清/spec/plan/TDD 本身不再是固定必经阶段）
 ```
 
 ## 记录格式
@@ -31,5 +31,5 @@
 - date: 2026-06-17
   category: 流程/阶段跳关
   project: tiers
-  note: 某 L1 新项目 brainstorming 后直接冲去写 spec、跳过 grill（被 brainstorming 终态指令牵引）。已固化：L1 加「理解度关卡」HARD-GATE，关卡必经、grill 按需触发、跳过需用户点头；状态机补 grill 阶段。
+  note: 某任务在关键产品行为仍不明确时直接执行。已固化：先判断 ready/clarify/challenge；只有关键开口才暂停，清晰需求可直接 understand → execute。
   status: folded

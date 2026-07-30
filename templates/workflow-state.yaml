@@ -1,6 +1,6 @@
 task: ""
 level: ""
-phase: ""        # brainstorm | grill | spec | plan | tdd | review | business-verify | fidelity-verify | done
+phase: ""        # align | brainstorm | grill | spec | plan | execute | tdd | review | business-verify | fidelity-verify | done
 context:
   repo: ""
   branch: ""
