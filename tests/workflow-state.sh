@@ -714,8 +714,29 @@ UNDERSTANDING_L4="$(new_repo understanding-l4)"
 setf "$UNDERSTANDING_L4" level L4
 [ "$(getf "$UNDERSTANDING_L4" understanding.status)" = not-required ] || fail "L4 应自动豁免 understanding"
 
+# Clear tasks may use the adaptive execute phase after understanding without
+# generating optional spec or plan artifacts.
+ADAPTIVE_L2="$(understanding_repo adaptive-l2 L2)"
+adaptive_evidence="$(evidence "$ADAPTIVE_L2" understanding.txt $'result: PASS\nkind: impact\naffected: one existing consumer\ntests: focused contract verification')"
+bash "$WS" --repo "$ADAPTIVE_L2" understand "$adaptive_evidence" >/dev/null
+setf "$ADAPTIVE_L2" phase execute
+[ "$(getf "$ADAPTIVE_L2" execution.mode)" = single ] || fail "清晰 L2 应默认 single"
+[ "$(getf "$ADAPTIVE_L2" artifacts.spec)" = "" ] || fail "清晰任务不应伪造 spec"
+[ "$(getf "$ADAPTIVE_L2" artifacts.plan)" = "" ] || fail "清晰任务不应伪造 plan"
+
+# Legacy clarification and strict-TDD phases remain valid for resumed states
+# and for users who explicitly request them.
+LEGACY_PHASES="$(understanding_repo legacy-adaptive-phases L2)"
+legacy_phase_evidence="$(evidence "$LEGACY_PHASES" understanding.txt $'result: PASS\nkind: impact\naffected: legacy workflow phases\ntests: state compatibility')"
+bash "$WS" --repo "$LEGACY_PHASES" understand "$legacy_phase_evidence" >/dev/null
+setf "$LEGACY_PHASES" phase brainstorm
+setf "$LEGACY_PHASES" phase grill
+setf "$LEGACY_PHASES" phase tdd
+bash "$WS" --repo "$LEGACY_PHASES" check >/dev/null || fail "legacy brainstorm/grill/tdd phases 应继续兼容"
+
 # Execution phases are hard-gated by current scope and evidence hashes.
 GATED="$(understanding_repo understanding-gated L2)"
+expect_fail "pending understanding 不得进入 execute" bash "$WS" --repo "$GATED" set phase execute
 expect_fail "pending understanding 不得进入 tdd" bash "$WS" --repo "$GATED" set phase tdd
 gated_evidence="$(evidence "$GATED" understanding.txt $'result: PASS\nkind: impact\naffected: state consumers\ntests: workflow-state suite')"
 bash "$WS" --repo "$GATED" understand "$gated_evidence" >/dev/null
@@ -845,7 +866,7 @@ bash "$WS" --repo "$STANDARD" complete >/dev/null
 expect_fail "done 状态不得通过 set 重新打开" bash "$WS" --repo "$STANDARD" set phase review
 bash "$WS" --repo "$STANDARD" start next-standard L2 >/dev/null
 [ "$(getf "$STANDARD" task)" = next-standard ] || fail "start 应开启新任务"
-[ "$(getf "$STANDARD" phase)" = brainstorm ] || fail "start 应从 brainstorm 开始"
+[ "$(getf "$STANDARD" phase)" = align ] || fail "start 应从 align 开始"
 
 # Unfinished tasks can be parked and restored byte-for-byte.
 SUSPEND_ROUNDTRIP="$(unfinished_repo suspend-roundtrip original-task)"
@@ -865,7 +886,7 @@ START_EMPTY="$(unfinished_repo start-empty parked-task)"
 bash "$WS" --repo "$START_EMPTY" suspend parked >/dev/null
 bash "$WS" --repo "$START_EMPTY" start next-task L2 >/dev/null
 [ "$(getf "$START_EMPTY" task)" = next-task ] || fail "start 应从 absent slot 初始化新任务"
-[ "$(getf "$START_EMPTY" phase)" = brainstorm ] || fail "empty-slot start 应从 brainstorm 开始"
+[ "$(getf "$START_EMPTY" phase)" = align ] || fail "empty-slot start 应从 align 开始"
 INITIALIZED_EMPTY="$(new_repo initialized-empty)"
 bash "$WS" --repo "$INITIALIZED_EMPTY" start initialized-task L4 >/dev/null
 [ "$(getf "$INITIALIZED_EMPTY" task)" = initialized-task ] || fail "start 应接受完整空模板"

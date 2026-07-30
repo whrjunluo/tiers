@@ -15,7 +15,7 @@ STATE_LOCK_ID="$(printf '%s' "$STATE" | cksum | awk '{print $1 "-" $2}')"
 STATE_LOCK="$STATE_LOCK_ROOT/$STATE_LOCK_ID.lock"
 STATE_LOCK_TIMEOUT_SECONDS=5
 
-VALID_PHASES="brainstorm grill spec plan tdd review business-verify fidelity-verify done"
+VALID_PHASES="align brainstorm grill spec plan execute tdd review business-verify fidelity-verify done"
 VALID_LEVELS="L0 L1 L2 L3 L4"
 VALID_BOOLEANS="true false"
 VALID_ENVIRONMENTS="real mock n/a"
@@ -577,7 +577,7 @@ write_fresh_state(){
     STATE="$ACTIVE_TMP"
     write_field task "$task_name"
     write_field level "$task_level"
-    write_field phase brainstorm
+    write_field phase align
     write_field context.repo "$repo_root"
     write_field context.branch "$branch"
     write_field execution.base_revision "$base_revision"
@@ -884,7 +884,7 @@ PY
 
 is_execution_phase(){
   case "$1" in
-    tdd|review|business-verify|fidelity-verify) return 0 ;;
+    execute|tdd|review|business-verify|fidelity-verify) return 0 ;;
     *) return 1 ;;
   esac
 }
@@ -1080,7 +1080,7 @@ case "${1:-}" in
     slot_kind="$(active_slot_kind)"
     [ "$slot_kind" != unfinished ] || die "unfinished active task 不得被 start 覆盖；请先 suspend"
     write_fresh_state "$task_name" "$task_level"
-    echo "✓ 新任务已开始（task=${task_name}, level=${task_level}, phase=brainstorm）" ;;
+    echo "✓ 新任务已开始（task=${task_name}, level=${task_level}, phase=align）" ;;
   suspend)
     [ "$#" -eq 2 ] || die "用法: workflow-state.sh [--repo R] suspend <key>"
     key="$2"
