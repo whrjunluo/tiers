@@ -347,7 +347,7 @@ Goal 模式还要求自治确认：AI 依次作为提案者、反方审查者和
 
 | 可选依赖 | 解锁什么 | 安装命令 |
 |---|---|---|
-| [superpowers](https://github.com/obra/superpowers) | L1 的 brainstorm / TDD / plans / review 完整 skill 链 | **Claude Code**：`/plugin install superpowers@claude-plugins-official`<br>**Codex / 其他**：`npx skills@latest add obra/superpowers` |
+| [superpowers](https://github.com/obra/superpowers) | 按需的需求发现、TDD、planning 与 review 能力 | **Claude Code**：`/plugin install superpowers@claude-plugins-official`<br>**Codex / 其他**：`npx skills@latest add obra/superpowers` |
 | [code-review-graph](https://github.com/nicobailon/code-review-graph) | codegraph 判级校验（上表 Mode A/B） | `uv tool install code-review-graph`（或 `pipx install` / `pip install`） |
 | [mattpocock/skills](https://github.com/mattpocock/skills) 的 `grill-with-docs` | 内置 `grilling` 的升级（锚定 CONTEXT.md / ADR），装了即优先用 | `npx skills@latest add mattpocock/skills` |
 | `figma-fidelity-verification` skill / MCP bundle | UI 设计稿保真验收的取数与量化核对 | 按该 skill/MCP bundle 的安装说明完成授权；未安装时走内置人工验收 checklist |

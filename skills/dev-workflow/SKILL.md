@@ -273,7 +273,7 @@ reuses: docs/superpowers/.workflow-evidence/root-cause.txt
 
 small-fix 只压缩重复流程，不压缩真实性：
 
-- L3→L1 复用 root-cause，只补新增 acceptance/non-goals；这份补充就是轻量 spec，豁免 L1 的完整 brainstorm/grill/spec/plan 文档链。
+- L3→L1 复用 root-cause，只补新增 acceptance/non-goals；这份补充就是轻量 spec，不因重判补写此前并不需要的 brainstorming、grilling、spec 或 plan 文档。
 - 能稳定复现的 bug 优先 Red/Green；其他任务选择能覆盖风险的验证方式。再从目标测试、typecheck、lint、build、浏览器或请求演练中选择必要门；只有共享基础设施、配置或影响面扩大时才跑全量四连。
 - codegraph 对高风险业务最多跑一次；不可用时保持既有人工影响面降级。
 - 用户显式选择外部复审时，冻结 diff 后可与 business verification 并行，墙钟取两者最大值；未选择时不启动 provider。
@@ -509,7 +509,7 @@ next: 下一步具体该做什么
 
 **维护约定：**
 1. **开工时**：跑 `<plugin-root>/scripts/workflow-state.sh check`。如果输出「无续行状态」，直接继续判级；如果已有状态，再 `get phase` / `get task` / `get next`。若 phase != done 且非空，提示续行：「检测到未完成的 {level} 任务【{task}】，停在 {phase}，下一步 {next}。继续，还是换新任务？」若用户明确要切换任务，先 `workflow-state.sh suspend <key>`，再从 empty slot `start <task> <level>`；不得覆盖 unfinished state。若已 done，状态不可再 `set` 或重复 `complete`，直接用 `start`。恢复 parked task 使用 `resume <key>`，且 active slot 必须 empty 或 valid sealed。
-2. **定级后**：L0/L1 或高风险 L2/L3 跑 `workflow-state.sh init`（旧 schema 会自动迁移，repo/branch 自动填充），再设置 task、level、context.target、context.sources、context.environment、context.delivery。新任务默认 `phase=align`；`ready` 通过 understanding 后进入 `execute`，`clarify/challenge` 才进入可选的 brainstorm/grill。
+2. **定级后**：L0/L1 或高风险 L2/L3 先跑 `workflow-state.sh init`，它只创建、迁移或校验 empty slot，不会凭空创建活动任务。active slot 为 empty 或 valid sealed 时，用 `workflow-state.sh start <task> <level>` 创建 `phase=align` 的活动任务，再设置 context.target、context.sources、context.environment、context.delivery。`ready` 通过 understanding 后进入 `execute`，`clarify/challenge` 才进入可选的 brainstorm/grill。
 3. **声明关卡**：业务闭环设置 `requirements.business=true`；它不再自动设置 `requirements.external_review=true`。用户明确要求发布前外部复审时才设置 `requirements.external_review=true`；设计保真设置 `requirements.fidelity=true`。
 4. **每过一个阶段**：`set phase/next`，有 spec/plan 则设置 artifacts；每项验收先按上述最低格式写进本地证据目录，再 `set evidence.<field> <path>`。
 5. **收尾**：普通任务停在 `review`，业务任务停在 `business-verify`，设计任务停在 `fidelity-verify`。运行 `<plugin-root>/scripts/workflow-state.sh complete`；脚本验证上下文、证据格式和真实业务环境。只有显式设置 `requirements.external_review=true` 时，才额外验证当前仓库 24 小时内的 standard 双家族 quorum 或显式 small-fix 单成功 degraded evidence；随后写入 repository fingerprint 与 `requirements_sha256` seal 再进入 `done`。sealed 状态不可修改，requirements 手工降级或 phase 解封会使 `check` 失败；后续仓库继续开发或自然超过 24 小时不会推翻历史完成。`set phase done` 永远拒绝。

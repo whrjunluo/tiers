@@ -338,11 +338,13 @@ f="$REPO/docs/superpowers/.workflow-state.yaml"
 [ "$(getf "$REPO" confirmation.status)" = pending ] || fail "新状态应默认 pending confirmation"
 [ "$(getf "$REPO" completion.workflow_version)" = 2 ] || fail "新状态应使用 workflow v2"
 
-# Execution choices remain single by default, and multi-agent manifests are bound to the plan.
+# Explicit and implicit single execution do not bind plans; multi-agent does.
 NO_PLAN_SINGLE="$(new_repo no-plan-single-choice)"
 setf "$NO_PLAN_SINGLE" phase plan
-expect_fail "plan artifact 缺失不得选择初始 single" \
-  bash "$WS" --repo "$NO_PLAN_SINGLE" choose-execution single
+bash "$WS" --repo "$NO_PLAN_SINGLE" choose-execution single >/dev/null
+[ "$(getf "$NO_PLAN_SINGLE" execution.mode)" = single ] || fail "无 plan 的显式 single 应成功"
+[ "$(getf "$NO_PLAN_SINGLE" execution.choice_status)" = selected ] || fail "无 plan 的显式 single 应标记 selected"
+[ "$(getf "$NO_PLAN_SINGLE" execution.plan_sha256)" = "" ] || fail "无 plan 的显式 single 不应绑定 plan hash"
 
 LEGACY_PLANNED="$(new_repo legacy-planned-choice)"
 setf "$LEGACY_PLANNED" task legacy-planned-choice
@@ -361,6 +363,20 @@ PY
 bash "$WS" --repo "$LEGACY_PLANNED" choose-execution single >/dev/null
 [ "$(getf "$LEGACY_PLANNED" execution.choice_status)" = selected ] || fail "legacy planned task 应在原 phase 完成 explicit single migration"
 [ "$(getf "$LEGACY_PLANNED" execution.choice_reset_reason)" = "legacy planned task migration: explicit single" ] || fail "legacy planned migration 应有审计记录"
+[ "$(getf "$LEGACY_PLANNED" execution.plan_sha256)" = "" ] || fail "新的 explicit single migration 不应绑定 plan hash"
+legacy_plan_sha="$(sha256_file "$LEGACY_PLANNED/docs/superpowers/legacy-plan.md")"
+python3 - "$LEGACY_PLANNED/docs/superpowers/.workflow-state.yaml" "$legacy_plan_sha" <<'PY'
+import pathlib, sys
+path = pathlib.Path(sys.argv[1])
+lines = path.read_text().splitlines()
+path.write_text("\n".join(
+    f"  plan_sha256: '{sys.argv[2]}'" if line.lstrip().startswith("plan_sha256:") else line
+    for line in lines
+) + "\n", encoding="utf-8")
+PY
+bash "$WS" --repo "$LEGACY_PLANNED" check >/dev/null || fail "legacy selected single 的已有 plan hash 应继续兼容"
+printf '%s\n' '# legacy plan changed' >> "$LEGACY_PLANNED/docs/superpowers/legacy-plan.md"
+expect_fail "legacy selected single 的已有 plan hash 变化仍应 fail closed" bash "$WS" --repo "$LEGACY_PLANNED" check
 
 PLAN_GATE="$(new_repo plan-choice-gate)"
 setf "$PLAN_GATE" task plan-choice-gate
@@ -413,7 +429,7 @@ setf "$INITIAL_SINGLE" phase plan
 bash "$WS" --repo "$INITIAL_SINGLE" choose-execution single >/dev/null
 [ "$(getf "$INITIAL_SINGLE" execution.mode)" = single ] || fail "plan 阶段初始 single choice 应成功"
 [ "$(getf "$INITIAL_SINGLE" execution.choice_status)" = selected ] || fail "初始 single choice 应标记 selected"
-[ "$(getf "$INITIAL_SINGLE" execution.plan_sha256)" = "$(sha256_file "$INITIAL_SINGLE/docs/superpowers/initial-plan.md")" ] || fail "初始 single choice 应绑定 plan hash"
+[ "$(getf "$INITIAL_SINGLE" execution.plan_sha256)" = "" ] || fail "初始 single choice 不应绑定 plan hash"
 [ "$(getf "$INITIAL_SINGLE" execution.fallback_reason)" = "" ] || fail "初始 single choice 不应记录 fallback reason"
 expect_fail "plan 阶段不得重复选择 single" \
   bash "$WS" --repo "$INITIAL_SINGLE" choose-execution single
@@ -423,12 +439,12 @@ setf "$INITIAL_SINGLE" phase tdd
 expect_fail "tdd 阶段不得重新作出 plain single 选择" \
   bash "$WS" --repo "$INITIAL_SINGLE" choose-execution single
 printf '%s\n' '# changed plan' >> "$INITIAL_SINGLE/docs/superpowers/initial-plan.md"
-expect_fail "selected single 的 plan 变化应阻止继续执行" bash "$WS" --repo "$INITIAL_SINGLE" check
-bash "$WS" --repo "$INITIAL_SINGLE" choose-execution reset "plan revised by host" >/dev/null
-[ "$(getf "$INITIAL_SINGLE" execution.choice_status)" = undecided ] || fail "reset 应清空 choice status"
-[ "$(getf "$INITIAL_SINGLE" execution.fallback_reason)" = "plan revised by host" ] || fail "reset 应记录审计 reason"
-bash "$WS" --repo "$INITIAL_SINGLE" choose-execution single >/dev/null
-[ "$(getf "$INITIAL_SINGLE" execution.choice_reset_reason)" = "plan revised by host" ] || fail "重新选择后 reset audit reason 不得丢失"
+bash "$WS" --repo "$INITIAL_SINGLE" check >/dev/null || fail "selected single 应允许 plan 继续细化"
+expect_fail "未绑定 plan 的 selected single 不需要 reset" \
+  bash "$WS" --repo "$INITIAL_SINGLE" choose-execution reset "plan revised by host"
+bash "$WS" --repo "$INITIAL_SINGLE" suspend explicit-single >/dev/null
+bash "$WS" --repo "$INITIAL_SINGLE" resume explicit-single >/dev/null
+[ "$(getf "$INITIAL_SINGLE" execution.plan_sha256)" = "" ] || fail "explicit single suspend/resume 应保留空 plan hash"
 expect_fail "fallback_reason 不得通过 generic set 清空" bash "$WS" --repo "$INITIAL_SINGLE" set execution.fallback_reason ""
 setf "$INITIAL_SINGLE" context.sources revised-acceptance-scope
 bash "$WS" --repo "$INITIAL_SINGLE" understand "$initial_evidence" >/dev/null
@@ -440,18 +456,34 @@ setf "$NATIVE_MULTI_AGENT" context.target scripts/workflow-state.sh
 setf "$NATIVE_MULTI_AGENT" context.sources host-native-dispatch
 native_evidence="$(evidence "$NATIVE_MULTI_AGENT" requirements.txt $'result: PASS\nkind: requirements\nacceptance: native multi-agent choice needs only a plan\nnon_goals: no plugin worker runtime')"
 bash "$WS" --repo "$NATIVE_MULTI_AGENT" understand "$native_evidence" >/dev/null
+setf "$NATIVE_MULTI_AGENT" phase plan
+expect_fail "显式 multi-agent 仍必须存在 plan" \
+  bash "$WS" --repo "$NATIVE_MULTI_AGENT" choose-execution multi-agent
 printf '%s\n' '# native parallel plan' > "$NATIVE_MULTI_AGENT/docs/superpowers/parallel-plan.md"
 setf "$NATIVE_MULTI_AGENT" artifacts.plan docs/superpowers/parallel-plan.md
-setf "$NATIVE_MULTI_AGENT" phase plan
 bash "$WS" --repo "$NATIVE_MULTI_AGENT" choose-execution multi-agent >/dev/null
 [ "$(getf "$NATIVE_MULTI_AGENT" execution.mode)" = multi-agent ] || fail "原生 multi-agent 应记录选择"
 [ "$(getf "$NATIVE_MULTI_AGENT" execution.choice_status)" = selected ] || fail "原生选择应标记 selected"
 [ "$(getf "$NATIVE_MULTI_AGENT" execution.plan_sha256)" = "$(sha256_file "$NATIVE_MULTI_AGENT/docs/superpowers/parallel-plan.md")" ] || fail "原生选择应绑定 plan hash"
 setf "$NATIVE_MULTI_AGENT" phase execute
+printf '%s\n' '# revised parallel plan' >> "$NATIVE_MULTI_AGENT/docs/superpowers/parallel-plan.md"
+expect_fail "active multi-agent 的 plan 变化应阻止继续执行" bash "$WS" --repo "$NATIVE_MULTI_AGENT" check
+bash "$WS" --repo "$NATIVE_MULTI_AGENT" choose-execution reset "parallel plan revised by host" >/dev/null
+[ "$(getf "$NATIVE_MULTI_AGENT" execution.choice_status)" = undecided ] || fail "multi-agent reset 应清空 choice status"
+[ "$(getf "$NATIVE_MULTI_AGENT" execution.plan_sha256)" = "" ] || fail "multi-agent reset 应清空 plan hash"
+setf "$NATIVE_MULTI_AGENT" phase plan
+bash "$WS" --repo "$NATIVE_MULTI_AGENT" choose-execution multi-agent >/dev/null
+setf "$NATIVE_MULTI_AGENT" phase execute
 expect_fail "原生 multi-agent 回退必须提供 reason" bash "$WS" --repo "$NATIVE_MULTI_AGENT" choose-execution single
 bash "$WS" --repo "$NATIVE_MULTI_AGENT" choose-execution single "native runtime unavailable" >/dev/null
 [ "$(getf "$NATIVE_MULTI_AGENT" execution.mode)" = single ] || fail "原生失败应回退顺序 single"
 [ "$(getf "$NATIVE_MULTI_AGENT" execution.fallback_reason)" = "native runtime unavailable" ] || fail "回退应记录原生能力不可用原因"
+[ "$(getf "$NATIVE_MULTI_AGENT" execution.plan_sha256)" = "" ] || fail "回退 single 应清空 multi-agent plan 绑定"
+bash "$WS" --repo "$NATIVE_MULTI_AGENT" check >/dev/null || fail "回退 single 后不应继续受 plan hash 约束"
+bash "$WS" --repo "$NATIVE_MULTI_AGENT" suspend fallback-single >/dev/null
+bash "$WS" --repo "$NATIVE_MULTI_AGENT" resume fallback-single >/dev/null
+[ "$(getf "$NATIVE_MULTI_AGENT" execution.plan_sha256)" = "" ] || fail "fallback single suspend/resume 应保留空 plan hash"
+[ "$(getf "$NATIVE_MULTI_AGENT" execution.fallback_reason)" = "native runtime unavailable" ] || fail "fallback single suspend/resume 应保留 reason"
 
 if false; then # retired manifest-runtime fixtures retained temporarily below during migration
 MULTI_AGENT="$(new_repo multi-agent-choice)"
@@ -1405,6 +1437,11 @@ grep -q '自动重判' "$SKILL" || fail "影响面证据变化后应允许自动
 grep -q 'Kimi.*L3' "$SKILL" || fail "Kimi 隔离 adapter 案例应固化"
 grep -q 'OSS.*L4' "$SKILL" || fail "静态 OSS 迁移案例应固化"
 grep -q '隔离新增.*契约边界' "$SKILL" || fail "隔离新增应说明消费者与契约边界"
+grep -q 'init.*空槽\|init.*empty slot' "$SKILL" || fail "init 应明确只创建或校验 empty slot"
+grep -q 'start <task> <level>.*align\|align.*start <task> <level>' "$SKILL" || fail "start 应明确创建 phase=align 的活动任务"
+if grep -q '完整 brainstorm/grill/spec/plan' "$SKILL"; then
+  fail "small-fix 不应把旧固定阶段描述为默认完整链"
+fi
 if grep -q '仅 L0/L1 需要维护' "$SKILL"; then fail "高风险 L2/L3 不得跳过状态机"; fi
 if grep -q 'L2–L4 太短，可跳过' "$SKILL"; then fail "高风险 L2/L3 不得被短任务豁免"; fi
 grep -q 'workflow-state.sh suspend' "$HERE/README.md" || fail "README 应说明 suspend 命令"
@@ -1413,6 +1450,9 @@ grep -q 'tiers.platform-review/v1' "$HERE/README.md" || fail "README 应说明 p
 grep -q 'external cross-review failed; platform multi-model fallback passed' "$HERE/README.md" || fail "README 应说明 fallback provenance wording"
 grep -q '外部评审.*默认.*关闭' "$HERE/README.md" || fail "README 应说明本地优先评审策略"
 grep -q '用户明确.*external_review=true' "$HERE/README.md" || fail "README 应说明显式外部完成门策略"
+if grep -q '完整 skill 链' "$HERE/README.md"; then
+  fail "README 不应把可选 skills 描述为固定完整链"
+fi
 for DOC in "$SKILL" "$HERE/README.md"; do
   grep -q 'ready' "$DOC" || fail "适应式意图路由缺 ready"
   grep -q 'clarify' "$DOC" || fail "适应式意图路由缺 clarify"

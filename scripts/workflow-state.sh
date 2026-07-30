@@ -360,8 +360,13 @@ validate_execution_choice_gate(){
     return
   fi
   [ "$choice" = selected ] || { add_error "execution.choice_status 非法: $choice"; return; }
+  in_list "$mode" "single multi-agent" || { add_error "execution.mode 非法: $mode"; return; }
+  bound_plan_sha="$(yget execution.plan_sha256)"
+  if [ "$mode" = single ] && is_empty_value "$bound_plan_sha"; then
+    return
+  fi
   if is_empty_value "$plan_value"; then
-    add_error "显式 execution choice 必须存在 artifacts.plan"
+    add_error "${mode} 的 plan 绑定要求存在 artifacts.plan"
     return
   fi
   if ! plan_path="$(artifact_path "$plan_value")" || [ ! -f "$plan_path" ] || [ -L "$plan_path" ]; then
@@ -369,9 +374,7 @@ validate_execution_choice_gate(){
     return
   fi
   current_plan_sha="$(file_sha256 "$plan_path")"
-  bound_plan_sha="$(yget execution.plan_sha256)"
   [ "$bound_plan_sha" = "$current_plan_sha" ] || add_error "execution choice 绑定的 plan 已变化，请执行 choose-execution reset <reason> 后重新选择"
-  in_list "$mode" "single multi-agent" || add_error "execution.mode 非法: $mode"
 }
 
 validate_snapshot_key(){
@@ -427,24 +430,29 @@ ensure_snapshot_ignore(){
 }
 
 state_structure_valid(){
-  local file="$1" value
+  local file="$1" value mode choice plan_value plan_sha
   [ -f "$file" ] && [ ! -L "$file" ] || return 1
   value="$(yget_file "$file" phase)"; is_empty_value "$value" || in_list "$value" "$VALID_PHASES" || return 1
   value="$(yget_file "$file" level)"; is_empty_value "$value" || in_list "$value" "$VALID_LEVELS" || return 1
   value="$(yget_file "$file" context.environment)"; is_empty_value "$value" || in_list "$value" "$VALID_ENVIRONMENTS" || return 1
-  value="$(yget_file "$file" execution.mode)"; is_empty_value "$value" || in_list "$value" "single multi-agent goal" || return 1
-  value="$(yget_file "$file" execution.choice_status)"; is_empty_value "$value" || in_list "$value" "$VALID_CHOICE_STATUSES" || return 1
-  if [ "$(yget_file "$file" execution.mode)" != goal ]; then
-    case "$(yget_file "$file" execution.choice_status):$(yget_file "$file" execution.mode)" in
-      undecided:single|selected:single|selected:multi-agent) ;;
+  mode="$(yget_file "$file" execution.mode)"; is_empty_value "$mode" || in_list "$mode" "single multi-agent goal" || return 1
+  choice="$(yget_file "$file" execution.choice_status)"; is_empty_value "$choice" || in_list "$choice" "$VALID_CHOICE_STATUSES" || return 1
+  if [ "$mode" != goal ]; then
+    plan_value="$(yget_file "$file" artifacts.plan)"
+    plan_sha="$(yget_file "$file" execution.plan_sha256)"
+    case "$choice:$mode" in
+      undecided:single)
+        is_empty_value "$plan_sha" || return 1 ;;
+      selected:single)
+        is_empty_value "$plan_sha" || printf '%s\n' "$plan_sha" | grep -qE '^[0-9a-f]{64}$' || return 1 ;;
+      selected:multi-agent)
+        ! is_empty_value "$plan_value" || return 1
+        printf '%s\n' "$plan_sha" | grep -qE '^[0-9a-f]{64}$' || return 1 ;;
       *) return 1 ;;
     esac
   fi
   value="$(yget_file "$file" execution.profile)"; is_empty_value "$value" || in_list "$value" "$VALID_PROFILES" || return 1
   value="$(yget_file "$file" execution.continuation)"; printf '%s\n' "$value" | grep -qE '^[0-9]+$' || return 1
-  if [ "$(yget_file "$file" execution.choice_status)" = selected ] && ! is_empty_value "$(yget_file "$file" artifacts.plan)"; then
-    value="$(yget_file "$file" execution.plan_sha256)"; printf '%s\n' "$value" | grep -qE '^[0-9a-f]{64}$' || return 1
-  fi
   for field in requirements.business requirements.fidelity requirements.external_review; do
     value="$(yget_file "$file" "$field")"
     is_empty_value "$value" || in_list "$value" "$VALID_BOOLEANS" || return 1
@@ -1183,7 +1191,6 @@ case "${1:-}" in
           fallback_reason="$3"
           printf '%s' "$fallback_reason" | grep -q '[^[:space:]]' || die "multi-agent 回退 single 必须提供非空 fallback reason"
           reset_execution_choice "$fallback_reason"
-          bind_execution_plan
           write_field execution.choice_status selected
           echo "✓ execution mode = single（fallback=${fallback_reason}）"
         else
@@ -1197,11 +1204,7 @@ case "${1:-}" in
           else
             die "初始 single choice 只能在 phase=plan 时执行，当前为 ${phase:-空}"
           fi
-          if ! plan_path="$(artifact_path "$(yget artifacts.plan)")" || [ ! -f "$plan_path" ] || [ -L "$plan_path" ]; then
-            die "初始 execution choice 需要现存的 artifacts.plan"
-          fi
           reset_execution_choice
-          bind_execution_plan
           if [ "$legacy_choice" = true ]; then
             write_field execution.choice_reset_reason "legacy planned task migration: explicit single"
           fi
@@ -1223,6 +1226,7 @@ case "${1:-}" in
         [ "$phase" = plan ] || [ "$phase" = execute ] || [ "$phase" = tdd ] || die "execution choice reset 只能在 phase=plan/execute/tdd 时执行"
         reset_reason="$3"
         printf '%s' "$reset_reason" | grep -q '[^[:space:]]' || die "execution choice reset 必须提供非空 audit reason"
+        is_empty_value "$(yget execution.plan_sha256)" && die "当前 execution choice 未绑定 plan，无需 reset"
         if ! plan_path="$(artifact_path "$(yget artifacts.plan)")" || [ ! -f "$plan_path" ] || [ -L "$plan_path" ]; then
           die "execution choice reset 需要现存的 artifacts.plan"
         fi
