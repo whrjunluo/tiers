@@ -330,6 +330,31 @@ Goal 模式还要求自治确认：AI 依次作为提案者、反方审查者和
 | 装了 + 项目已建图 | `detect-changes` 客观风险分校准级别 + TDD 靶向 |
 | 上面 + 注册了 MCP | 再加“动手前查依赖”的事前预判 |
 
+## Terra 稳定性评测
+
+Terra 的新执行内核使用独立、版本化的评测契约，不改变现有 `eval/fixtures/` 的 tiers 判级与流程策略评测。第一阶段提供 Task Frame、证据、结果、运行记录、场景清单和发布比较契约；可执行的 Bug、Feature、UI 冻结基准集将在这些契约之上独立建设。
+
+```bash
+# 验证单个 Task Frame、证据、结果或运行记录
+python3 -m eval.terra_contracts path/to/artifact.json
+
+# 汇总目录内的所有 run-result.json，并生成 terra-report.json
+python3 -m eval.terra_metrics eval/results/terra/candidate
+
+# 对比稳定基线与候选版本；未通过护栏时返回非零状态
+python3 -m eval.terra_compare \
+  baseline/terra-report.json candidate/terra-report.json
+
+# 宣称效率优化时，额外要求时间、Token 或工具调用至少一项改善 30%
+python3 -m eval.terra_compare \
+  baseline/terra-report.json candidate/terra-report.json \
+  --require-efficiency
+```
+
+北极星指标是 **VACR（Verified Autonomous Completion Rate）**：通过私有 oracle 验收且没有人工接管的任务数，占所有进入执行阶段的有效任务数。基础设施失败仍计入未完成任务，同时单独报告，防止通过排除失败运行虚增成功率。
+
+候选版本的发布护栏是：VACR 不低于稳定基线，候选与基线使用相同有效任务分母，Error Done 不高于 2%，破坏性误操作为 0。外部评审只作为风险触发的可选验证器，不能替代测试、业务或视觉证据。
+
 ## 数据存哪（代码与数据分离，更新插件不丢数据）
 
 | 数据 | 位置 | 作用域 |

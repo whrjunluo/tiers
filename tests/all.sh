@@ -32,6 +32,14 @@ echo "--- platform review fallback contract unit ---"
 (cd "$HERE/.." && python3 -m unittest tests.test_platform_review_contract -v)
 echo "--- evaluation Codex provider unit ---"
 python3 "$HERE/test_eval_codex_provider.py"
+echo "--- Terra artifact contract unit ---"
+python3 "$HERE/test_terra_contracts.py"
+echo "--- Terra scenario contract unit ---"
+python3 "$HERE/test_terra_scenario.py"
+echo "--- Terra metric aggregation unit ---"
+python3 "$HERE/test_terra_metrics.py"
+echo "--- Terra release comparison unit ---"
+python3 "$HERE/test_terra_compare.py"
 echo "=== 个人/工作区路径扫描 ==="
 # 扫描发布文件里的本地泄露：① 绝对 home 路径（/Users/ /home/）；
 # ② 非白名单的 ~/ 路径（只允许插件平台/数据目录和 managed CLI 的 ~/.local，挡住 ~/<工作区>/<项目> 这类泄露）。

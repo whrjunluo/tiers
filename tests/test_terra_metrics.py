@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+import contextlib
+import io
 import json
 import pathlib
 import sys
@@ -98,7 +100,8 @@ class TerraMetricsTest(unittest.TestCase):
                 (run_dir / "run-result.json").write_text(
                     json.dumps(row), encoding="utf-8"
                 )
-            self.assertEqual(main([str(root)]), 0)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(main([str(root)]), 0)
             report = json.loads((root / "terra-report.json").read_text(encoding="utf-8"))
         self.assertEqual(report["schema"], "terra.metrics-report/v1")
         self.assertEqual(report["variants"]["candidate"]["overall"]["vacr"]["numerator"], 1)
