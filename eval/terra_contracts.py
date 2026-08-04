@@ -255,6 +255,10 @@ def _validate_run_result(data: dict, errors: list[str]) -> None:
             errors.append("ok run requires oracle_passed")
         if not _non_empty(artifact):
             errors.append("ok run requires outcome_artifact")
+    elif status == "infrastructure_error":
+        for field in ("agent_outcome", "oracle_passed", "outcome_artifact"):
+            if data.get(field) is not None:
+                errors.append(f"infrastructure_error requires {field} to be null")
 
 
 VALIDATORS: dict[str, Callable[[dict, list[str]], None]] = {

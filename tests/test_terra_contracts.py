@@ -148,6 +148,14 @@ class TerraContractsTest(unittest.TestCase):
         )
         self.assertEqual(validate_artifact(artifact), [])
 
+    def test_infrastructure_run_cannot_claim_completion(self):
+        artifact = run_result()
+        artifact["status"] = "infrastructure_error"
+        errors = validate_artifact(artifact)
+        self.assertIn("infrastructure_error requires agent_outcome to be null", errors)
+        self.assertIn("infrastructure_error requires oracle_passed to be null", errors)
+        self.assertIn("infrastructure_error requires outcome_artifact to be null", errors)
+
     def test_load_artifact_reports_path(self):
         with tempfile.TemporaryDirectory() as temporary:
             path = pathlib.Path(temporary) / "bad.json"

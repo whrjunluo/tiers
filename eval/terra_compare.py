@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 from pathlib import Path
 from typing import Any
 
@@ -47,9 +48,28 @@ def _rate(summary: dict, metric: str) -> float | None:
     value = summary.get(metric)
     if not isinstance(value, dict):
         raise ValueError(f"overall summary is missing {metric}")
+    numerator = value.get("numerator")
+    denominator = value.get("denominator")
+    if (
+        not isinstance(numerator, int)
+        or isinstance(numerator, bool)
+        or not isinstance(denominator, int)
+        or isinstance(denominator, bool)
+        or denominator < 0
+        or numerator < 0
+        or numerator > denominator
+    ):
+        raise ValueError(f"{metric} raw counts are invalid")
+    if denominator != summary.get("eligible_runs"):
+        raise ValueError(f"{metric} denominator must equal eligible_runs")
     rate = value.get("rate")
     if rate is not None and not isinstance(rate, (int, float)):
         raise ValueError(f"{metric}.rate must be numeric or null")
+    expected = numerator / denominator if denominator else None
+    if (expected is None) != (rate is None) or (
+        expected is not None and not math.isclose(rate, expected)
+    ):
+        raise ValueError(f"{metric} rate is inconsistent with raw counts")
     return rate
 
 

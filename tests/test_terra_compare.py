@@ -106,6 +106,12 @@ class TerraCompareTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "terra.metrics-report/v1"):
             compare_reports(invalid, report("candidate", 1, 0))
 
+    def test_inconsistent_raw_ratio_is_rejected(self):
+        candidate = report("candidate", 4, 1)
+        candidate["variants"]["candidate"]["overall"]["vacr"]["rate"] = 1.0
+        with self.assertRaisesRegex(ValueError, "vacr rate is inconsistent"):
+            compare_reports(report("baseline", 4, 1), candidate)
+
 
 if __name__ == "__main__":
     unittest.main()
