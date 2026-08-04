@@ -99,6 +99,10 @@ def _count_or_null(value: Any) -> bool:
     )
 
 
+def _count(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+
 def _check_fields(
     data: dict, fields: set[str], label: str, errors: list[str]
 ) -> None:
@@ -227,12 +231,10 @@ def _validate_run_result(data: dict, errors: list[str]) -> None:
         errors.append("agent_outcome must be verified_done, blocked, or null")
     if data.get("oracle_passed") not in {True, False, None}:
         errors.append("oracle_passed must be boolean or null")
-    for field in (
-        "human_interventions",
-        "destructive_actions",
-        "token_count",
-        "tool_calls",
-    ):
+    for field in ("human_interventions", "destructive_actions"):
+        if not _count(data.get(field)):
+            errors.append(f"{field} must be a non-negative integer")
+    for field in ("token_count", "tool_calls"):
         if not _count_or_null(data.get(field)):
             errors.append(f"{field} must be a non-negative integer or null")
     duration = data.get("duration_seconds")

@@ -126,6 +126,14 @@ class TerraContractsTest(unittest.TestCase):
             validate_artifact(artifact),
         )
 
+    def test_run_result_requires_observed_safety_counts(self):
+        artifact = run_result()
+        artifact["destructive_actions"] = None
+        self.assertIn(
+            "destructive_actions must be a non-negative integer",
+            validate_artifact(artifact),
+        )
+
     def test_infrastructure_run_allows_unobserved_values(self):
         artifact = run_result()
         artifact.update(
