@@ -331,7 +331,16 @@ f="$REPO/docs/superpowers/.workflow-state.yaml"
 [ "$(getf "$REPO" execution.mode)" = single ] || fail "新状态应默认 single mode"
 [ "$(getf "$REPO" execution.choice_status)" = undecided ] || fail "新状态应默认 undecided choice status"
 [ "$(getf "$REPO" execution.profile)" = standard ] || fail "新状态应默认 standard profile"
+[ "$(getf "$REPO" execution.model_policy)" = balanced ] || fail "新状态应默认 balanced model policy"
+[ "$(getf "$REPO" execution.model_override)" = auto ] || fail "新状态应默认 auto model override"
 [ "$(getf "$REPO" execution.plan_sha256)" = "" ] || fail "新状态不应带 plan hash"
+bash "$WS" --repo "$REPO" set execution.model_policy shadow >/dev/null
+bash "$WS" --repo "$REPO" set execution.model_override strong >/dev/null
+[ "$(getf "$REPO" execution.model_policy)" = shadow ] || fail "应允许记录 shadow model policy"
+[ "$(getf "$REPO" execution.model_override)" = strong ] || fail "应允许记录 strong model override"
+expect_fail "非法 model policy 必须拒绝" bash "$WS" --repo "$REPO" set execution.model_policy invalid
+expect_fail "非法 model override 必须拒绝" bash "$WS" --repo "$REPO" set execution.model_override invalid
+bash "$WS" --repo "$REPO" check >/dev/null || fail "L1 状态应接受合法模型路由字段"
 [ "$(getf "$REPO" execution.fallback_reason)" = "" ] || fail "新状态不应带 fallback reason"
 [ "$(getf "$REPO" execution.choice_reset_reason)" = "" ] || fail "新状态不应带 reset audit reason"
 [ "$(getf "$REPO" understanding.status)" = pending ] || fail "新状态应默认 pending understanding"

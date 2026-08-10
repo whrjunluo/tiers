@@ -20,11 +20,13 @@ VALID_LEVELS="L0 L1 L2 L3 L4"
 VALID_BOOLEANS="true false"
 VALID_ENVIRONMENTS="real mock n/a"
 VALID_PROFILES="standard small-fix"
+VALID_MODEL_POLICIES="off shadow canary balanced"
+VALID_MODEL_OVERRIDES="auto fast strong"
 VALID_CHOICE_STATUSES="undecided selected"
 VALID_UNDERSTANDING_STATUSES="pending passed blocked not-required"
 VALID_UNDERSTANDING_KINDS="architecture requirements impact root-cause"
 VALID_CONFIRMATION_STATUSES="pending passed blocked"
-VALID_FIELDS="task level phase updated next context.repo context.branch context.target context.sources context.environment context.delivery execution.profile execution.choice_status execution.checkpoint execution.plan_sha256 execution.choice_reset_reason execution.fallback_reason requirements.business requirements.fidelity requirements.external_review artifacts.spec artifacts.plan evidence.tests evidence.business evidence.requests evidence.codegraph evidence.external_review evidence.fidelity evidence.residual_risks"
+VALID_FIELDS="task level phase updated next context.repo context.branch context.target context.sources context.environment context.delivery execution.profile execution.model_policy execution.model_override execution.choice_status execution.checkpoint execution.plan_sha256 execution.choice_reset_reason execution.fallback_reason requirements.business requirements.fidelity requirements.external_review artifacts.spec artifacts.plan evidence.tests evidence.business evidence.requests evidence.codegraph evidence.external_review evidence.fidelity evidence.residual_risks"
 SNAPSHOT_TMP_YAML=""
 SNAPSHOT_TMP_META=""
 ACTIVE_TMP=""
@@ -103,7 +105,7 @@ yget(){ yget_file "$STATE" "$1"; }
 encode_yaml_scalar(){
   local field="$1" value="$2"
   case "$field" in
-    level|phase|updated|requirements.*|context.environment|completion.*|execution.mode|execution.choice_status|execution.continuation|understanding.status|confirmation.mode|confirmation.status)
+    level|phase|updated|requirements.*|context.environment|completion.*|execution.mode|execution.profile|execution.model_policy|execution.model_override|execution.choice_status|execution.continuation|understanding.status|confirmation.mode|confirmation.status)
       printf '%s\n' "$value"
       ;;
     *)
@@ -174,6 +176,8 @@ ensure_schema(){
   append_template_section evidence
   append_template_section completion
   ensure_nested_field execution profile standard
+  ensure_nested_field execution model_policy balanced
+  ensure_nested_field execution model_override auto
   ensure_nested_field execution choice_status undecided
   ensure_nested_field execution plan_sha256 '""'
   ensure_nested_field execution choice_reset_reason '""'
@@ -1355,6 +1359,8 @@ case "${1:-}" in
       requirements.*) in_list "$value" "$VALID_BOOLEANS" || die "$field 只能是 true/false" ;;
       context.environment) in_list "$value" "$VALID_ENVIRONMENTS" || die "$field 只能是 real/mock/n/a" ;;
       execution.profile) in_list "$value" "$VALID_PROFILES" || die "$field 只能是 standard/small-fix" ;;
+      execution.model_policy) in_list "$value" "$VALID_MODEL_POLICIES" || die "execution.model_policy 只能是 off/shadow/canary/balanced" ;;
+      execution.model_override) in_list "$value" "$VALID_MODEL_OVERRIDES" || die "execution.model_override 只能是 auto/fast/strong" ;;
       execution.choice_status) die "execution.choice_status 只能由 choose-execution 更新" ;;
       execution.fallback_reason) die "execution.fallback_reason 只能由 choose-execution 的 fallback/reset 命令写入" ;;
       execution.choice_reset_reason) die "$field 只能由 choose-execution 更新" ;;
@@ -1391,6 +1397,8 @@ case "${1:-}" in
     env="$(yget context.environment)"; is_empty_value "$env" || in_list "$env" "$VALID_ENVIRONMENTS" || die "context.environment 非法: $env"
     execution_mode="$(yget execution.mode)"; is_empty_value "$execution_mode" || in_list "$execution_mode" "single multi-agent goal" || die "execution.mode 非法: $execution_mode"
     execution_profile="$(yget execution.profile)"; is_empty_value "$execution_profile" || in_list "$execution_profile" "$VALID_PROFILES" || die "execution.profile 非法: $execution_profile"
+    model_policy="$(yget execution.model_policy)"; is_empty_value "$model_policy" || in_list "$model_policy" "$VALID_MODEL_POLICIES" || die "execution.model_policy 非法: $model_policy"
+    model_override="$(yget execution.model_override)"; is_empty_value "$model_override" || in_list "$model_override" "$VALID_MODEL_OVERRIDES" || die "execution.model_override 非法: $model_override"
     continuation="$(yget execution.continuation)"; printf '%s\n' "$continuation" | grep -qE '^[0-9]+$' || die "execution.continuation 非法: $continuation"
     for field in requirements.business requirements.fidelity requirements.external_review; do
       value="$(yget "$field")"

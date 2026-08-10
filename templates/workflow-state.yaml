@@ -11,6 +11,8 @@ context:
 execution:
   mode: single
   profile: standard # standard | small-fix
+  model_policy: balanced # off | shadow | canary | balanced
+  model_override: auto # auto | fast | strong
   choice_status: undecided # undecided | selected
   plan_sha256: ""
   choice_reset_reason: ""
