@@ -16,11 +16,17 @@ SCHEMAS = {
     "terra.evidence/v1",
     "terra.outcome/v1",
     "terra.run-result/v1",
+    "terra.model-route-proposal/v1",
+    "terra.model-route/v1",
+    "terra.capability-profile/v1",
 }
 EVIDENCE_KINDS = {"test", "build", "business", "fidelity", "security", "review"}
 EVIDENCE_STATUSES = {"passed", "failed", "unavailable"}
 PROFILES = {"bug", "feature", "ui"}
 DIFFICULTIES = {"simple", "medium", "complex"}
+CAPABILITIES = {"fast", "strong", "host-default"}
+ROUTE_STATUSES = {"resolved", "dispatched", "degraded", "blocked"}
+ROUTE_OVERRIDE_SOURCES = {"none", "task", "agent", "host"}
 FINGERPRINT = re.compile(r"sha256:[0-9a-f]{64}\Z")
 
 TASK_FRAME_FIELDS = {
@@ -74,6 +80,43 @@ RUN_RESULT_FIELDS = {
     "token_count",
     "tool_calls",
     "outcome_artifact",
+    "model_routes",
+}
+ROUTE_PROPOSAL_FIELDS = {
+    "schema",
+    "role",
+    "task_shape",
+    "preferred_capability",
+    "confidence",
+    "uncertainty",
+    "verification",
+    "reason_codes",
+    "context",
+}
+ROUTE_UNCERTAINTY_FIELDS = {"root_cause", "impact_scope"}
+ROUTE_VERIFICATION_FIELDS = {"deterministic", "available"}
+ROUTE_CONTEXT_FIELDS = {"mode", "sources"}
+MODEL_ROUTE_FIELDS = {
+    "schema",
+    "role",
+    "requested_capability",
+    "resolved_capability",
+    "resolved_model",
+    "reason_codes",
+    "override_source",
+    "escalation_from",
+    "context_mode",
+    "status",
+    "degraded_reason",
+}
+CAPABILITY_PROFILE_FIELDS = {
+    "schema",
+    "host",
+    "capability",
+    "model",
+    "validated_scenarios",
+    "limits",
+    "benchmark_version",
 }
 
 
@@ -101,6 +144,14 @@ def _count_or_null(value: Any) -> bool:
 
 def _count(value: Any) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+
+def _rate(value: Any) -> bool:
+    return (
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and 0 <= value <= 1
+    )
 
 
 def _check_fields(
@@ -204,6 +255,104 @@ def _validate_outcome(data: dict, errors: list[str]) -> None:
             errors.append("blocked requires next_required_action")
 
 
+def _validate_route_proposal(data: dict, errors: list[str]) -> None:
+    _check_fields(data, ROUTE_PROPOSAL_FIELDS, "model-route-proposal", errors)
+    for field in ("role", "task_shape"):
+        if not _non_empty(data.get(field)):
+            errors.append(f"{field} must be a non-empty string")
+    if data.get("preferred_capability") not in CAPABILITIES - {"host-default"}:
+        errors.append("preferred_capability must be fast or strong")
+    confidence = data.get("confidence")
+    if confidence is not None and not _rate(confidence):
+        errors.append("confidence must be a number from 0 to 1 or null")
+
+    uncertainty = data.get("uncertainty")
+    if not isinstance(uncertainty, dict):
+        errors.append("uncertainty must be an object")
+    else:
+        _check_fields(uncertainty, ROUTE_UNCERTAINTY_FIELDS, "uncertainty", errors)
+        for field in ROUTE_UNCERTAINTY_FIELDS:
+            if not _non_empty(uncertainty.get(field)):
+                errors.append(f"uncertainty.{field} must be a non-empty string")
+
+    verification = data.get("verification")
+    if not isinstance(verification, dict):
+        errors.append("verification must be an object")
+    else:
+        _check_fields(verification, ROUTE_VERIFICATION_FIELDS, "verification", errors)
+        if not isinstance(verification.get("deterministic"), bool):
+            errors.append("verification.deterministic must be a boolean")
+        if not _strings(verification.get("available"), require_one=True):
+            errors.append("verification.available must be a non-empty string list")
+
+    if not _strings(data.get("reason_codes"), require_one=True):
+        errors.append("reason_codes must be a non-empty string list")
+
+    context = data.get("context")
+    if not isinstance(context, dict):
+        errors.append("context must be an object")
+    else:
+        _check_fields(context, ROUTE_CONTEXT_FIELDS, "context", errors)
+        if context.get("mode") != "minimal":
+            errors.append("context.mode must be minimal")
+        if not _strings(context.get("sources"), require_one=True):
+            errors.append("context.sources must be a non-empty string list")
+
+
+def _validate_model_route(data: dict, errors: list[str]) -> None:
+    _check_fields(data, MODEL_ROUTE_FIELDS, "model-route", errors)
+    if not _non_empty(data.get("role")):
+        errors.append("role must be a non-empty string")
+    if data.get("requested_capability") not in CAPABILITIES:
+        errors.append("requested_capability must be fast, strong, or host-default")
+    if data.get("resolved_capability") not in CAPABILITIES:
+        errors.append("resolved_capability must be fast, strong, or host-default")
+    model = data.get("resolved_model")
+    if model is not None and not _non_empty(model):
+        errors.append("resolved_model must be a non-empty string or null")
+    if not _strings(data.get("reason_codes"), require_one=True):
+        errors.append("reason_codes must be a non-empty string list")
+    if data.get("override_source") not in ROUTE_OVERRIDE_SOURCES:
+        errors.append("override_source must be none, task, agent, or host")
+    escalation = data.get("escalation_from")
+    if escalation is not None and escalation not in CAPABILITIES:
+        errors.append("escalation_from must be fast, strong, host-default, or null")
+    elif escalation == data.get("resolved_capability"):
+        errors.append("escalation_from must differ from resolved_capability")
+    if data.get("context_mode") != "minimal":
+        errors.append("context_mode must be minimal")
+    status = data.get("status")
+    if status not in ROUTE_STATUSES:
+        errors.append("status must be resolved, dispatched, degraded, or blocked")
+    degraded_reason = data.get("degraded_reason")
+    if status in {"degraded", "blocked"} and not _non_empty(degraded_reason):
+        errors.append(f"{status} routes require degraded_reason")
+    if status in {"resolved", "dispatched"} and degraded_reason is not None:
+        errors.append(f"{status} routes cannot contain degraded_reason")
+
+
+def _validate_capability_profile(data: dict, errors: list[str]) -> None:
+    _check_fields(data, CAPABILITY_PROFILE_FIELDS, "capability-profile", errors)
+    for field in ("host", "model", "benchmark_version"):
+        if not _non_empty(data.get(field)):
+            errors.append(f"{field} must be a non-empty string")
+    if data.get("capability") not in CAPABILITIES - {"host-default"}:
+        errors.append("capability must be fast or strong")
+    scenarios = data.get("validated_scenarios")
+    if not isinstance(scenarios, dict) or not scenarios:
+        errors.append("validated_scenarios must be a non-empty object")
+    else:
+        for name, rate in scenarios.items():
+            if not _non_empty(name) or not _rate(rate):
+                errors.append("validated_scenarios must map non-empty names to rates from 0 to 1")
+                break
+    limits = data.get("limits")
+    if not isinstance(limits, dict) or not limits or not all(
+        _non_empty(name) and _non_empty(value) for name, value in limits.items()
+    ):
+        errors.append("limits must be a non-empty string mapping")
+
+
 def _validate_run_result(data: dict, errors: list[str]) -> None:
     _check_fields(data, RUN_RESULT_FIELDS, "run-result", errors)
     if not _non_empty(data.get("scenario_id")):
@@ -247,6 +396,18 @@ def _validate_run_result(data: dict, errors: list[str]) -> None:
     artifact = data.get("outcome_artifact")
     if artifact is not None and not _non_empty(artifact):
         errors.append("outcome_artifact must be a non-empty string or null")
+    routes = data.get("model_routes")
+    if not isinstance(routes, list):
+        errors.append("model_routes must be a list")
+    else:
+        for index, route in enumerate(routes):
+            route_errors = validate_artifact(route)
+            if route_errors:
+                errors.extend(
+                    f"model_routes[{index}]: {error}" for error in route_errors
+                )
+            elif route.get("schema") != "terra.model-route/v1":
+                errors.append(f"model_routes[{index}] must be terra.model-route/v1")
 
     if status == "ok":
         if data.get("agent_outcome") is None:
@@ -266,6 +427,9 @@ VALIDATORS: dict[str, Callable[[dict, list[str]], None]] = {
     "terra.evidence/v1": _validate_evidence,
     "terra.outcome/v1": _validate_outcome,
     "terra.run-result/v1": _validate_run_result,
+    "terra.model-route-proposal/v1": _validate_route_proposal,
+    "terra.model-route/v1": _validate_model_route,
+    "terra.capability-profile/v1": _validate_capability_profile,
 }
 
 

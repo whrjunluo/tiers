@@ -63,6 +63,48 @@ def outcome(status="verified_done"):
     }
 
 
+def route_proposal():
+    return {
+        "schema": "terra.model-route-proposal/v1",
+        "role": "implementer",
+        "task_shape": "bounded_change",
+        "preferred_capability": "fast",
+        "confidence": 0.84,
+        "uncertainty": {"root_cause": "low", "impact_scope": "medium"},
+        "verification": {"deterministic": True, "available": ["target_test"]},
+        "reason_codes": ["bounded_scope"],
+        "context": {"mode": "minimal", "sources": ["task_frame"]},
+    }
+
+
+def model_route(status="dispatched"):
+    return {
+        "schema": "terra.model-route/v1",
+        "role": "implementer",
+        "requested_capability": "fast",
+        "resolved_capability": "fast",
+        "resolved_model": "example-fast-model",
+        "reason_codes": ["bounded_scope"],
+        "override_source": "none",
+        "escalation_from": None,
+        "context_mode": "minimal",
+        "status": status,
+        "degraded_reason": None,
+    }
+
+
+def capability_profile():
+    return {
+        "schema": "terra.capability-profile/v1",
+        "host": "example-host",
+        "capability": "fast",
+        "model": "example-fast-model",
+        "validated_scenarios": {"bug_simple": 0.92},
+        "limits": {"security_without_oracle": "insufficient"},
+        "benchmark_version": "terra-frozen-v1",
+    }
+
+
 def run_result():
     return {
         "schema": "terra.run-result/v1",
@@ -81,12 +123,16 @@ def run_result():
         "token_count": 12000,
         "tool_calls": 18,
         "outcome_artifact": "artifacts/outcome.json",
+        "model_routes": [model_route()],
     }
 
 
 class TerraContractsTest(unittest.TestCase):
     def test_all_v1_artifacts_validate(self):
-        artifacts = (task_frame(), evidence(), outcome(), outcome("blocked"), run_result())
+        artifacts = (
+            task_frame(), evidence(), outcome(), outcome("blocked"), run_result(),
+            route_proposal(), model_route(), capability_profile(),
+        )
         for artifact in artifacts:
             with self.subTest(schema=artifact["schema"]):
                 self.assertEqual(validate_artifact(artifact), [])
@@ -123,6 +169,37 @@ class TerraContractsTest(unittest.TestCase):
         artifact["tool_calls"] = -1
         self.assertIn(
             "tool_calls must be a non-negative integer or null",
+            validate_artifact(artifact),
+        )
+
+    def test_route_proposal_requires_reason_codes(self):
+        artifact = route_proposal()
+        artifact["reason_codes"] = []
+        self.assertIn(
+            "reason_codes must be a non-empty string list",
+            validate_artifact(artifact),
+        )
+
+    def test_route_rejects_unknown_capability(self):
+        artifact = model_route()
+        artifact["resolved_capability"] = "unknown"
+        self.assertIn(
+            "resolved_capability must be fast, strong, or host-default",
+            validate_artifact(artifact),
+        )
+
+    def test_degraded_route_requires_reason(self):
+        artifact = model_route("degraded")
+        self.assertIn(
+            "degraded routes require degraded_reason",
+            validate_artifact(artifact),
+        )
+
+    def test_run_result_rejects_invalid_nested_route(self):
+        artifact = run_result()
+        artifact["model_routes"][0]["resolved_capability"] = "unknown"
+        self.assertIn(
+            "model_routes[0]: resolved_capability must be fast, strong, or host-default",
             validate_artifact(artifact),
         )
 
