@@ -75,6 +75,8 @@ def _rate(summary: dict, metric: str) -> float | None:
 
 def _simple_route_rate(summary: dict) -> float | None:
     value = summary.get("simple_strong_route_rate")
+    if value is None:
+        return None
     if not isinstance(value, dict):
         raise ValueError("overall summary is missing simple_strong_route_rate")
     numerator = value.get("numerator")

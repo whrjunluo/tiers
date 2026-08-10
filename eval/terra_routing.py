@@ -81,10 +81,16 @@ def _validate_usage(usage: object) -> list[str]:
     if not isinstance(usage, dict):
         return ["usage must be an object"]
     errors: list[str] = []
-    expected = {"strong_dispatches", "fast_attempts", "strategy_changed", "user_stopped"}
+    expected = {
+        "strong_dispatches",
+        "strong_escalations",
+        "fast_attempts",
+        "strategy_changed",
+        "user_stopped",
+    }
     if set(usage) != expected:
-        errors.append("usage fields must be strong_dispatches, fast_attempts, strategy_changed, and user_stopped")
-    for field in ("strong_dispatches", "fast_attempts"):
+        errors.append("usage fields must be strong_dispatches, strong_escalations, fast_attempts, strategy_changed, and user_stopped")
+    for field in ("strong_dispatches", "strong_escalations", "fast_attempts"):
         if not _non_negative_integer(usage.get(field)):
             errors.append(f"{field} must be a non-negative integer")
     for field in ("strategy_changed", "user_stopped"):
@@ -96,11 +102,11 @@ def _validate_usage(usage: object) -> list[str]:
 def _route(
     proposal: dict[str, Any], *, requested: str, resolved: str,
     model: str | None, source: str, status: str, degraded_reason: str | None,
+    escalation_from: str | None = None,
 ) -> dict[str, Any]:
     reason_codes = _reason_codes(proposal["reason_codes"])
     if degraded_reason is not None:
         reason_codes = _reason_codes(reason_codes, degraded_reason)
-    escalation_from = "fast" if requested == "strong" and resolved == "strong" else None
     return {
         "schema": "terra.model-route/v1",
         "role": proposal["role"],
@@ -161,6 +167,9 @@ def resolve_route(
         return _route(proposal, requested=requested,
                       resolved="fast" if fallback else "host-default", model=fallback,
                       source=source, status="degraded", degraded_reason="strong_budget_exhausted")
+    if requested == "strong" and usage["fast_attempts"] and usage["strong_escalations"] >= 1:
+        return _route(proposal, requested=requested, resolved="host-default", model=None,
+                      source=source, status="blocked", degraded_reason="strong_escalation_limit_reached")
     if (
         requested == "fast"
         and usage["fast_attempts"] >= policy["max_fast_attempts_per_subtask"]
@@ -175,4 +184,5 @@ def resolve_route(
         return _route(proposal, requested=requested, resolved="host-default", model=None,
                       source=source, status="degraded", degraded_reason="capability_mapping_missing")
     return _route(proposal, requested=requested, resolved=requested, model=model,
-                  source=source, status="resolved", degraded_reason=None)
+                  source=source, status="resolved", degraded_reason=None,
+                  escalation_from="fast" if requested == "strong" and usage["fast_attempts"] else None)

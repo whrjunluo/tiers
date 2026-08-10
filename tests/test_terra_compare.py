@@ -103,6 +103,12 @@ class TerraCompareTest(unittest.TestCase):
         result = compare_reports(baseline, candidate)
         self.assertIn("candidate simple strong route rate exceeds 5%", result["reasons"])
 
+    def test_legacy_baseline_without_route_metrics_is_accepted(self):
+        baseline = report("baseline", 4, 1)
+        del baseline["variants"]["baseline"]["overall"]["simple_strong_route_rate"]
+        candidate = report("candidate", 4, 1)
+        self.assertTrue(compare_reports(baseline, candidate)["passed"])
+
     def test_efficiency_rejects_token_gain_with_duration_regression_over_five_percent(self):
         baseline = report("baseline", 4, 1, tokens=10000)
         candidate = report("candidate", 4, 1, tokens=7000)

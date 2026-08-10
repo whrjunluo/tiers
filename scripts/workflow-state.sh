@@ -1397,8 +1397,8 @@ case "${1:-}" in
     env="$(yget context.environment)"; is_empty_value "$env" || in_list "$env" "$VALID_ENVIRONMENTS" || die "context.environment 非法: $env"
     execution_mode="$(yget execution.mode)"; is_empty_value "$execution_mode" || in_list "$execution_mode" "single multi-agent goal" || die "execution.mode 非法: $execution_mode"
     execution_profile="$(yget execution.profile)"; is_empty_value "$execution_profile" || in_list "$execution_profile" "$VALID_PROFILES" || die "execution.profile 非法: $execution_profile"
-    model_policy="$(yget execution.model_policy)"; is_empty_value "$model_policy" || in_list "$model_policy" "$VALID_MODEL_POLICIES" || die "execution.model_policy 非法: $model_policy"
-    model_override="$(yget execution.model_override)"; is_empty_value "$model_override" || in_list "$model_override" "$VALID_MODEL_OVERRIDES" || die "execution.model_override 非法: $model_override"
+    model_policy="$(yget execution.model_policy)"; ! is_empty_value "$model_policy" || die "execution.model_policy 不得为空"; in_list "$model_policy" "$VALID_MODEL_POLICIES" || die "execution.model_policy 非法: $model_policy"
+    model_override="$(yget execution.model_override)"; ! is_empty_value "$model_override" || die "execution.model_override 不得为空"; in_list "$model_override" "$VALID_MODEL_OVERRIDES" || die "execution.model_override 非法: $model_override"
     continuation="$(yget execution.continuation)"; printf '%s\n' "$continuation" | grep -qE '^[0-9]+$' || die "execution.continuation 非法: $continuation"
     for field in requirements.business requirements.fidelity requirements.external_review; do
       value="$(yget "$field")"

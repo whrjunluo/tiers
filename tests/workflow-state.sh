@@ -341,6 +341,9 @@ bash "$WS" --repo "$REPO" set execution.model_override strong >/dev/null
 expect_fail "非法 model policy 必须拒绝" bash "$WS" --repo "$REPO" set execution.model_policy invalid
 expect_fail "非法 model override 必须拒绝" bash "$WS" --repo "$REPO" set execution.model_override invalid
 bash "$WS" --repo "$REPO" check >/dev/null || fail "L1 状态应接受合法模型路由字段"
+CORRUPT_MODEL_ROUTE_STATE="$(new_repo corrupt-model-route-state)"
+perl -0pi -e 's/model_policy: balanced/model_policy: ""/' "$CORRUPT_MODEL_ROUTE_STATE/docs/superpowers/.workflow-state.yaml"
+expect_fail "未封存状态不得接受空 model policy" bash "$WS" --repo "$CORRUPT_MODEL_ROUTE_STATE" check
 [ "$(getf "$REPO" execution.fallback_reason)" = "" ] || fail "新状态不应带 fallback reason"
 [ "$(getf "$REPO" execution.choice_reset_reason)" = "" ] || fail "新状态不应带 reset audit reason"
 [ "$(getf "$REPO" understanding.status)" = pending ] || fail "新状态应默认 pending understanding"

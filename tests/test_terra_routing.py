@@ -23,6 +23,7 @@ POLICY = {
 }
 USAGE = {
     "strong_dispatches": 0,
+    "strong_escalations": 0,
     "fast_attempts": 1,
     "strategy_changed": True,
     "user_stopped": False,
@@ -106,6 +107,28 @@ class TerraRoutingTest(unittest.TestCase):
         )
         self.assertEqual(route["status"], "blocked")
         self.assertEqual(route["degraded_reason"], "same_strategy_retry_forbidden")
+
+    def test_direct_strong_is_not_an_escalation_and_second_escalation_blocks(self):
+        direct = resolve_route(
+            route_proposal(),
+            host=HOST,
+            policy=POLICY,
+            usage={**USAGE, "fast_attempts": 0},
+            override="strong",
+            override_source="task",
+        )
+        self.assertIsNone(direct["escalation_from"])
+
+        proposal = route_proposal()
+        proposal["preferred_capability"] = "strong"
+        repeated = resolve_route(
+            proposal,
+            host=HOST,
+            policy=POLICY,
+            usage={**USAGE, "strong_escalations": 1},
+        )
+        self.assertEqual(repeated["status"], "blocked")
+        self.assertEqual(repeated["degraded_reason"], "strong_escalation_limit_reached")
 
     def test_policy_and_host_reject_invalid_contracts(self):
         self.assertIn("mode must be off, shadow, canary, or balanced", validate_policy({}))
