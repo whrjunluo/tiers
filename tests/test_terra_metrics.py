@@ -12,11 +12,12 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from eval.terra_metrics import build_report, main, render_markdown
-from tests.test_terra_contracts import run_result
+from tests.test_terra_contracts import model_route, run_result
 
 
 def rows():
     success = run_result()
+    success["difficulty"] = "simple"
     error_done = {
         **run_result(),
         "repetition": 2,
@@ -75,6 +76,25 @@ class TerraMetricsTest(unittest.TestCase):
         self.assertEqual(total["mean_duration_seconds"], 23.125)
         self.assertEqual(total["mean_human_interventions"], 0.25)
 
+    def test_route_metrics_record_strong_and_degraded_usage(self):
+        total = build_report(rows())["variants"]["candidate"]["overall"]
+        self.assertEqual(total["model_route_count"], 4)
+        self.assertEqual(total["strong_route_count"], 0)
+        self.assertEqual(total["degraded_route_count"], 0)
+        self.assertEqual(
+            total["simple_strong_route_rate"],
+            {"numerator": 0, "denominator": 1, "rate": 0.0},
+        )
+
+        strong = model_route()
+        strong["resolved_capability"] = "strong"
+        strong["resolved_model"] = "example-strong-model"
+        simple = {**run_result(), "difficulty": "simple", "model_routes": [strong]}
+        self.assertEqual(
+            build_report([simple])["variants"]["candidate"]["overall"]["simple_strong_route_rate"]["numerator"],
+            1,
+        )
+
     def test_profile_breakdown_is_present(self):
         summary = build_report(rows())["variants"]["candidate"]
         self.assertEqual(set(summary["profiles"]), {"bug", "feature", "ui"})
@@ -85,6 +105,8 @@ class TerraMetricsTest(unittest.TestCase):
         self.assertIn("1/4", markdown)
         self.assertIn("Error Done", markdown)
         self.assertIn("Infrastructure errors: 1", markdown)
+        self.assertIn("Strong routes", markdown)
+        self.assertIn("Simple strong route rate", markdown)
 
     def test_invalid_row_is_rejected_before_aggregation(self):
         invalid = {**run_result(), "tool_calls": -1}

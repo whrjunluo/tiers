@@ -86,6 +86,36 @@ class TerraCompareTest(unittest.TestCase):
             compare_reports(baseline, improved, require_efficiency=True)["passed"]
         )
 
+    def test_simple_strong_route_rate_above_five_percent_fails(self):
+        baseline = report("baseline", 4, 1)
+        candidate = report("candidate", 4, 1)
+        for value in (baseline, candidate):
+            value["variants"][next(iter(value["variants"]))]["overall"]["simple_strong_route_rate"] = {
+                "numerator": 0,
+                "denominator": 5,
+                "rate": 0.0,
+            }
+        candidate["variants"]["candidate"]["overall"]["simple_strong_route_rate"] = {
+            "numerator": 1,
+            "denominator": 5,
+            "rate": 0.2,
+        }
+        result = compare_reports(baseline, candidate)
+        self.assertIn("candidate simple strong route rate exceeds 5%", result["reasons"])
+
+    def test_efficiency_rejects_token_gain_with_duration_regression_over_five_percent(self):
+        baseline = report("baseline", 4, 1, tokens=10000)
+        candidate = report("candidate", 4, 1, tokens=7000)
+        candidate["variants"]["candidate"]["overall"]["mean_duration_seconds"] = 50.0
+        result = compare_reports(baseline, candidate, require_efficiency=True)
+        self.assertIn("candidate duration regressed by more than 5%", result["reasons"])
+
+    def test_efficiency_accepts_duration_gain_with_token_regression_at_five_percent(self):
+        baseline = report("baseline", 4, 1, tokens=10000)
+        candidate = report("candidate", 4, 1, tokens=10500)
+        candidate["variants"]["candidate"]["overall"]["mean_duration_seconds"] = 29.0
+        self.assertTrue(compare_reports(baseline, candidate, require_efficiency=True)["passed"])
+
     def test_cli_returns_nonzero_for_failed_comparison(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = pathlib.Path(temporary)

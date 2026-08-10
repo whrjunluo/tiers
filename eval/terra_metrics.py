@@ -26,6 +26,22 @@ def _mean(values: Iterable[int | float]) -> float | None:
 
 def _summarize(rows: list[dict]) -> dict:
     eligible = [row for row in rows if row["valid_task"]]
+    dispatched_routes = [
+        route
+        for row in eligible
+        for route in row["model_routes"]
+        if route["status"] in {"resolved", "dispatched", "degraded"}
+    ]
+    simple = [row for row in eligible if row["difficulty"] == "simple"]
+    simple_with_strong = [
+        row
+        for row in simple
+        if any(
+            route["status"] in {"resolved", "dispatched", "degraded"}
+            and route["resolved_capability"] == "strong"
+            for route in row["model_routes"]
+        )
+    ]
     autonomous = [
         row
         for row in eligible
@@ -64,6 +80,16 @@ def _summarize(rows: list[dict]) -> dict:
         ),
         "mean_duration_seconds": _mean(
             row["duration_seconds"] for row in eligible
+        ),
+        "model_route_count": len(dispatched_routes),
+        "strong_route_count": sum(
+            route["resolved_capability"] == "strong" for route in dispatched_routes
+        ),
+        "degraded_route_count": sum(
+            route["status"] == "degraded" for route in dispatched_routes
+        ),
+        "simple_strong_route_rate": _ratio(
+            len(simple_with_strong), len(simple)
         ),
     }
 
@@ -125,6 +151,9 @@ def render_markdown(report: dict) -> str:
                 f"| Tokens | — | {_format_mean(overall['mean_token_count'])} |",
                 f"| Tool calls | — | {_format_mean(overall['mean_tool_calls'])} |",
                 f"| Duration seconds | — | {_format_mean(overall['mean_duration_seconds'])} |",
+                f"| Strong routes | {overall['strong_route_count']}/{overall['model_route_count']} | — |",
+                f"| Degraded routes | {overall['degraded_route_count']} | — |",
+                f"| Simple strong route rate | {_format_ratio(overall['simple_strong_route_rate'])[0]} | {_format_ratio(overall['simple_strong_route_rate'])[1]} |",
                 "",
                 "| Profile | VACR | Error Done | Infrastructure errors |",
                 "|---|---:|---:|---:|",

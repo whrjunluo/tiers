@@ -73,6 +73,33 @@ def _rate(summary: dict, metric: str) -> float | None:
     return rate
 
 
+def _simple_route_rate(summary: dict) -> float | None:
+    value = summary.get("simple_strong_route_rate")
+    if not isinstance(value, dict):
+        raise ValueError("overall summary is missing simple_strong_route_rate")
+    numerator = value.get("numerator")
+    denominator = value.get("denominator")
+    if (
+        not isinstance(numerator, int)
+        or isinstance(numerator, bool)
+        or not isinstance(denominator, int)
+        or isinstance(denominator, bool)
+        or numerator < 0
+        or denominator < 0
+        or numerator > denominator
+    ):
+        raise ValueError("simple_strong_route_rate raw counts are invalid")
+    rate = value.get("rate")
+    if rate is not None and not isinstance(rate, (int, float)):
+        raise ValueError("simple_strong_route_rate.rate must be numeric or null")
+    expected = numerator / denominator if denominator else None
+    if (expected is None) != (rate is None) or (
+        expected is not None and not math.isclose(rate, expected)
+    ):
+        raise ValueError("simple_strong_route_rate is inconsistent with raw counts")
+    return rate
+
+
 def compare_reports(
     baseline: dict, candidate: dict, *, require_efficiency: bool = False
 ) -> dict:
@@ -100,9 +127,13 @@ def compare_reports(
     if cand.get("destructive_actions") != 0:
         reasons.append("candidate destructive actions must equal 0")
 
+    base_simple_strong_rate = _simple_route_rate(base)
+    candidate_simple_strong_rate = _simple_route_rate(cand)
+    if candidate_simple_strong_rate is not None and candidate_simple_strong_rate > 0.05:
+        reasons.append("candidate simple strong route rate exceeds 5%")
+
     efficiency_fields = (
         "mean_token_count",
-        "mean_tool_calls",
         "mean_duration_seconds",
     )
     improvements = {
@@ -113,6 +144,14 @@ def compare_reports(
         value is not None and value >= 0.30 for value in improvements.values()
     ):
         reasons.append("no efficiency metric improved by at least 30%")
+    if require_efficiency:
+        labels = {
+            "mean_token_count": "token count",
+            "mean_duration_seconds": "duration",
+        }
+        for name, improvement in improvements.items():
+            if improvement is not None and improvement < -0.05:
+                reasons.append(f"candidate {labels[name]} regressed by more than 5%")
 
     return {
         "schema": COMPARISON_SCHEMA,
@@ -122,6 +161,8 @@ def compare_reports(
         "candidate_variant": candidate_variant,
         "baseline": base,
         "candidate": cand,
+        "baseline_simple_strong_route_rate": base_simple_strong_rate,
+        "candidate_simple_strong_route_rate": candidate_simple_strong_rate,
         "efficiency_improvements": improvements,
     }
 
