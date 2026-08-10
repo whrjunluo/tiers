@@ -285,6 +285,16 @@ python3 <plugin-root>/scripts/external_agent.py \
 
 原生能力不可用或失败时，host 在 `phase=execute` 或 `phase=tdd` 运行 `workflow-state.sh choose-execution single "<fallback reason>"`，明确回退为当前会话顺序执行。外部 CLI 委派仍需显式授权；shared-checkout / 共享 checkout 的外部委派不能描述为隔离的并行写入。
 
+### 自适应模型路由
+
+`single` / `multi-agent` 的选择先于模型路由；任务不会仅为省成本而被强行拆分。L0–L4 只决定风险与验证深度，不直接选择模型。
+
+核心只记录 capability：`fast`、`strong`、`host-default`，由 host 把 capability 映射到具体模型。AI 可以提案角色、capability 和最小上下文，也可以随着能力评估提升而选择更短路径；角色标签只是先验，不是写死的模型规则。控制器只执行硬约束：用户覆盖、额度、停止状态、权限和证据门。
+
+任务状态的 `execution.model_policy` 默认是 `balanced`，可选 `off` / `shadow` / `canary` / `balanced`；`execution.model_override` 默认 `auto`，用户可设 `fast` 或 `strong`。`off` 使用 host 默认模型，`shadow` 只记录建议而不改变实际派发，`canary` 与 `balanced` 由 host 应用。每次实际决定都应保留路由事件，包含覆盖来源与降级原因。
+
+新 capability 或模型不能靠自身声明升级：先冻结评估，再经过 shadow、canary 和带回滚证据的能力档案验证后才推广。用户的显式模型选择始终优先；路由不会放宽验证、权限或完成证据要求。
+
 ## 脚本路径
 
 所有脚本在仓库根目录的 `scripts/` 下（不在 `skills/dev-workflow/` 下）。以仓库根为 `<plugin-root>`：

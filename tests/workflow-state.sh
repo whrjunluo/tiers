@@ -1483,6 +1483,12 @@ for DOC in "$SKILL" "$HERE/README.md"; do
   grep -q 'conflict\|冲突' "$DOC" || fail "执行模式文档应说明冲突处理"
   grep -q '顺序执行\|sequential' "$DOC" || fail "执行模式文档应说明失败时顺序回退"
   grep -q 'shared-checkout\|共享 checkout' "$DOC" || fail "执行模式文档应禁止伪称共享 checkout 为隔离写入"
+  grep -q 'model_policy' "$DOC" || fail "自适应模型路由文档应说明 model_policy"
+  grep -q 'model_override' "$DOC" || fail "自适应模型路由文档应说明 model_override"
+  grep -q 'AI.*提案\|提案.*AI' "$DOC" || fail "自适应模型路由文档应说明 AI 提案"
+  grep -q 'fast.*strong\|strong.*fast' "$DOC" || fail "自适应模型路由文档应说明 capability tiers"
+  grep -q 'shadow' "$DOC" || fail "自适应模型路由文档应说明 shadow mode"
+  grep -q 'L0–L4.*不.*直接.*模型\|L0-L4.*not.*model' "$DOC" || fail "tier 不得直接选择模型"
 done
 if grep -q 'brainstorm.*spec.*grill.*plan.*TDD' "$SKILL"; then
   fail "dev-workflow 不得保留固定 brainstorm/spec/grill/plan/TDD 流水线"

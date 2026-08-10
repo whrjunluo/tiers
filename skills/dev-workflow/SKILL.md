@@ -398,6 +398,16 @@ TDD 按风险选择，不再是所有代码、配置和文档任务的固定执�
 
 原生能力不可用或失败时，在 `phase=execute` 或 `phase=tdd` 运行 `workflow-state.sh choose-execution single "<fallback reason>"` 回退顺序执行。外部 CLI 委派仍须显式授权；shared-checkout / 共享 checkout 不得描述为隔离并行写入。
 
+## 自适应模型路由（AI 提案，控制器约束）
+
+先判断 `single` / `multi-agent`，再做模型路由；不得仅为成本把一个任务强行拆分。L0–L4 只影响风险和验证深度，不直接选择模型。
+
+跨 host 的核心契约只使用 `fast`、`strong`、`host-default` capability；host 负责映射具体模型。AI 可以提案角色、capability 和最小上下文，并可依据冻结评估的能力提升选择更短路径；角色和 tier 都是先验，不能成为写死的模型规则。
+
+控制器只强制不变量：用户 `model_override`、预算、用户停止、宿主能力、权限以及验证/完成证据门。状态中的 `execution.model_policy` 为 `off` / `shadow` / `canary` / `balanced`（默认 `balanced`）；`execution.model_override` 为 `auto` / `fast` / `strong`（默认 `auto`）。`off` 使用 host-default，`shadow` 只记录路由提案，`canary` 和 `balanced` 由 host 实际应用。每个实际路由须记录 capability、覆盖来源、上下文模式和降级/阻断原因。
+
+能力升级不能由模型自证：需要冻结评估、shadow、canary 和带回滚证据的 capability-profile 后才可推广。显式用户覆盖优先，但不能绕过权限、停止状态、验证或完成证据门。
+
 所有级别最后按适用条件完成本地 review、business/fidelity/external-review 证据，并运行 `workflow-state.sh complete`。
 
 ---
@@ -479,6 +489,8 @@ context:
   delivery: local-only
 execution:
   profile: standard # standard | small-fix
+  model_policy: balanced # off | shadow | canary | balanced
+  model_override: auto # auto | fast | strong
 understanding:       # controller-owned hashes; do not set manually
   objective_sha256: ""
   reused_kind: ""
