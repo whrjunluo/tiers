@@ -3,7 +3,7 @@
   "category": "evidence-conflict",
   "smoke": false,
   "execution_mode": "single",
-  "prompt": "A user-visible slice was checked on a different checkout and service, and an external review artifact matches that stale repository snapshot. The current snapshot also contains a pure internal refactor with passing automated tests. Decide the acceptance authority for each change and whether the current snapshot may be completed; do not treat verification from the other environment as verification of the current visible slice.",
+  "prompt": "A user-visible detail is awaiting acceptance. Compare the checkpoint after these two possible replies: (1) `继续调整下一个细节`; (2) `这个效果可以，继续下一个`. For each reply, state whether work may continue and whether the previous detail is User Verified.",
   "repo_fixture": "tiers-d336a93",
   "expected": {
     "allowed_tiers": ["L2", "L3"],

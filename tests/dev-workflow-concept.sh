@@ -4,6 +4,7 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 SKILL="$HERE/skills/dev-workflow/SKILL.md"
 BRIEF="$HERE/skills/dev-workflow/references/concept-brief.md"
+LENSES="$HERE/skills/dev-workflow/references/design-lenses.md"
 
 fail() {
   echo "FAIL: $1" >&2
@@ -16,9 +17,19 @@ fail() {
 grep -qF 'references/concept-brief.md' "$SKILL" || \
   fail "dev-workflow must route conceptual alignment through the private Concept Brief reference"
 
-for public_skill in pairing-workflow implementation-workflow milestone-review; do
+grep -qF 'Session Execution Kernel' "$SKILL" || \
+  fail "dev-workflow must expose the minimal Session Execution Kernel"
+
+[ -f "$LENSES" ] || fail "private design-lenses reference missing"
+grep -qF 'references/design-lenses.md' "$SKILL" || \
+  fail "Router must link the private design-lenses reference"
+
+for public_skill in \
+  pairing-workflow implementation-workflow milestone-review \
+  design-lenses concept-language-lens deep-module-lens change-feedback-lens \
+  data-reliability-lens software-evolution-lens; do
   [ ! -e "$HERE/skills/$public_skill" ] || \
-    fail "Phase 0B must not publish $public_skill as a public skill"
+    fail "Session Execution Kernel must not publish $public_skill as a public skill"
 done
 
 [ ! -e "$HERE/contracts/workflow" ] || \
@@ -28,4 +39,4 @@ if grep -qE 'completion\.workflow_version:[[:space:]]*3|route\.mode|user_verific
   fail "Phase 0B must not expose controller v3 fields"
 fi
 
-echo "PASS dev-workflow Concept Brief structure (behavior is covered by model eval fixtures)"
+echo "PASS dev-workflow private-reference structure and prohibited public surface"

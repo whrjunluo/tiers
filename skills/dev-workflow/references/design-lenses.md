@@ -1,0 +1,63 @@
+# Design Lenses
+
+Router 只按真实任务事实选择相关 section。不要因为书名、关键词或 tier 加载/应用全部 lens；每个 lens 都把结论收敛回 Current Slice、blocking decisions、public acceptance seam、authority、execution fit 和 checkpoint。
+
+## Conceptual Integrity
+
+**Trigger:** 新增/改变用户可见行为；权威资产冲突；多个 executor/session 可能作出不同局部产品决定；当前整体概念无法用一句话表达。
+
+**Minimum input:** 用户 intent；用户或其指定的权威资产；相关现有行为、约束和已确认决定。
+
+**Required output:** 一句 Design Concept；conceptual owner；当前 invariants；current blocking 与 later decisions；代表整体概念的 public acceptance seam。
+
+**Stop:** 当前 Slice 的含义仍会改变用户行为、业务语义或 public seam，或权威资产冲突未裁决时，退回 owner 并暂停相应实现。当前 Slice 已有足够共同理解时退出，不要求完整 spec。
+
+## Ubiquitous Language
+
+**Trigger:** 产品、Figma、API、代码、测试或提示词对同一业务对象使用不同含义；新增业务状态/类型/生命周期；跨 bounded context 协作。
+
+**Minimum input:** 当前 bounded context；owner 确认的业务含义；相关产品文案、接口、代码命名和行为测试。
+
+**Required output:** 当前 Slice 的术语与含义；禁用同义词；不同 context/技术表示间的显式映射；消费真实业务含义的行为测试 seam。
+
+**Stop:** 同一 context 的关键术语仍表达多个行为、context/owner 不清楚或 executor 需要发明状态/文案时暂停。语义一致不要求所有层词面完全相同。
+
+## Deep Module
+
+**Trigger:** 修改需要理解大量文件、调用方或内部状态；需要新 public seam/API；当前结构放大 change amplification；拟议拆分产生转发型 shallow modules。
+
+**Minimum input:** Current Slice；真实消费者；预计变化方向；当前 public surface；必须隐藏的复杂性与业务不变量。
+
+**Required output:** 一个小而稳定的 public seam；它提供的能力和拥有的不变量；被隐藏的内部状态/策略/依赖；只支持下一 Slice 的 seam-creation step；对 cognitive load、change amplification、unknown unknowns 的检查。
+
+**Stop:** seam 暴露内部机制、消费者/不变量不清楚或一次需要拆出大量 shallow modules 时暂停。高内聚低耦合是可能结果，不足以单独证明模块深度。
+
+## Change and Feedback
+
+**Trigger:** 实现可观察行为、修 Bug、改变既有流程；当前结构让下一行为难以安全测试；需要短反馈控制不确定性。
+
+**Minimum input:** 当前失败/目标行为；public acceptance seam；现有可观察行为；风险边界。
+
+**Required output:** 覆盖成功、失败和关键边界的最小充分行为测试集；必要时 `characterization → no-behavior-change seam creation → business behavior`；一个 vertical Slice；下一真实反馈点。
+
+**Stop:** 测试只能看源码字符串、seam creation 扩成无关重构、实现跑出下一反馈范围或准备原样重试时暂停。重试必须改变假设、输入、工具、能力或策略。
+
+## Data Reliability
+
+**Trigger:** Slice 涉及持久化、缓存、派生视图、事件、队列、复制、同步、并发、重试或迁移。
+
+**Minimum input:** 业务正确性与可接受失败；authoritative/derived data；读写路径；并发、网络、版本和重试边界；兼容与恢复能力。
+
+**Required output:** authority 与可重建派生；一致性/顺序/持久性/可见性保证；超时、重复、乱序、部分成功行为；幂等、恢复、回滚和 schema/version 演进；关键故障/兼容行为测试。
+
+**Stop:** authority/一致性不明确、多个系统同时声称最终真相、依赖未声明的 exactly-once/无故障网络，或不可逆迁移无回滚与授权时暂停。
+
+## Software Evolution
+
+**Trigger:** public API、共享组件、依赖或迁移有多个消费者/长期生命周期；涉及 ownership、build/CI、deprecation、compatibility 或团队知识。
+
+**Minimum input:** 真实消费者/owners；预期生命周期；兼容承诺；测试/发布路径；迁移成本与团队边界。
+
+**Required output:** ownership/知识传播；小而可审核的变更；兼容迁移顺序；自动化重复成本；与真实风险相称的 review、测试、弃用和回滚。
+
+**Stop:** owner/消费者未知、兼容破坏无迁移授权，或治理成本超过目标项目真实规模时暂停。不得因类比 Google 而先建平台。
