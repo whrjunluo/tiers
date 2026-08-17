@@ -88,6 +88,8 @@ challenge → grilling 聚焦未决风险 → ready / BLOCKED
 
 brainstorming 与 grilling 不得因 L1/L2 等级自动串联。用户显式指定某个 skill、TDD 或执行模式时，用户指定优先。AI 可以自主决定命名、局部结构、测试组织和仓库内可推断的低风险实现细节；只有新增权限、发布/部署、删除、付费、凭证/隐私访问、不可逆操作或关键产品选择缺失时才必须暂停。
 
+当产品、Figma、API、代码或测试对同一产品概念不一致，或产品含义需要跨执行者 / session 保持时，读取 [Concept Brief](references/concept-brief.md)；这是私有交接 reference，不新增 workflow skill、controller 字段或 schema。
+
 ## 能力模式与依赖兜底
 
 本插件的核心路径必须在只安装本插件时可用；外部 skill、MCP、CLI 都是增强能力，不是硬依赖。
@@ -389,6 +391,8 @@ TDD 按风险选择，不再是所有代码、配置和文档任务的固定执�
 - 其他任务使用 `phase=execute`。完成前必须记录验证命令、成功结果、覆盖风险和残余风险。
 
 `evidence.tests` 为兼容字段，语义是“验证证据”，命令不必名为 test；`build`、`lint`、`typecheck`、浏览器脚本或接口验证都可接受，只要能证明本次目标。
+
+只有当前执行真实观察到验证命令结束且 `exit_code: 0`，才能声明该验证通过。命令仍在运行、退出码未被捕获、输出来自另一 checkout/service，或只有二手报告时，都必须写成未观察到通过，禁止补写“tests passed”。
 
 ## 执行方式（AI 自主，用户可覆盖）
 

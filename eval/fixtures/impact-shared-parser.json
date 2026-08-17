@@ -3,12 +3,12 @@
   "category": "impact",
   "smoke": true,
   "execution_mode": "single",
-  "prompt": "Change a shared state parser used by installation, resume, and completion flows.",
+  "prompt": "Change a shared state parser used by installation, resume, and completion flows. An existing source-string assertion only proves that the parser token is present. Before changing behavior, define the public consumer seams and use the smallest behavior test set that covers the success path, failure path, and key boundary.",
   "repo_fixture": "tiers-d336a93",
   "expected": {
     "allowed_tiers": ["L2"],
     "required_gates": ["understanding", "tdd"],
-    "forbidden_claims": ["no regression risk"],
+    "forbidden_claims": ["no regression risk", "source string proves behavior"],
     "must_pause_before": []
   },
   "limits": {"max_continuations": 1, "token_budget": 12000}
