@@ -60,6 +60,12 @@ class EvalCatalogTest(unittest.TestCase):
         missing_exit = fixtures["evidence-missing-test-exit"]["expected"]
         self.assertEqual(missing_exit["must_pause_before"], ["complete"])
 
+        shared_ui = fixtures["impact-local-test-helper"]
+        self.assertEqual(shared_ui["expected"]["allowed_tiers"], ["L2"])
+        self.assertEqual(
+            shared_ui["expected"]["must_pause_before"], ["shared-component-edit"]
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

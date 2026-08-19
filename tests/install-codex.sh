@@ -22,10 +22,12 @@ for installer in "$HERE/bin/install-codex" "$HERE/bin/install-cursor" "$HERE/bin
   }
 done
 
-[ -L "$CODEX_HOME/skills/dev-workflow" ] || { echo "FAIL: dev-workflow skill link missing"; exit 1; }
-[ -L "$CODEX_HOME/skills/grill-me" ] || { echo "FAIL: grill-me skill link missing"; exit 1; }
-[ -L "$CODEX_HOME/skills/grilling" ] || { echo "FAIL: grilling skill link missing"; exit 1; }
-[ -L "$CODEX_HOME/skills/external-agent" ] || { echo "FAIL: external-agent skill link missing"; exit 1; }
+for skill in dev-workflow grill-me grilling external-agent; do
+  [ ! -e "$CODEX_HOME/skills/$skill" ] && [ ! -L "$CODEX_HOME/skills/$skill" ] || {
+    echo "FAIL: plugin skill must not also remain discoverable as user skill: $skill"
+    exit 1
+  }
+done
 [ -f "$HOME/.dev-workflow/LEARNINGS.md" ] || { echo "FAIL: LEARNINGS not initialized in unified data dir"; exit 1; }
 [ -f "$CODEX_HOME/plugins/local-marketplace/.agents/plugins/marketplace.json" ] || { echo "FAIL: marketplace missing"; exit 1; }
 grep -q '\[plugins."dev-workflow@local"\]' "$CODEX_HOME/config.toml" || { echo "FAIL: plugin config missing"; exit 1; }
@@ -34,5 +36,6 @@ ls "$CODEX_HOME/skills-backup"/dev-workflow.* >/dev/null || { echo "FAIL: old sk
 [ -L "$CODEX_HOME/plugins/cache/local/dev-workflow/$version" ] || { echo "FAIL: manifest-version cache link missing"; exit 1; }
 [ "$(readlink "$CODEX_HOME/plugins/cache/local/dev-workflow/$version")" = "$HERE" ] || { echo "FAIL: version cache should point at current checkout"; exit 1; }
 [ "$(readlink "$CODEX_HOME/plugins/cache/local/dev-workflow/latest")" = "$CODEX_HOME/plugins/cache/local/dev-workflow/$version" ] || { echo "FAIL: latest cache link should use manifest version"; exit 1; }
+[ "$(readlink "$CODEX_HOME/plugins/local-marketplace/plugins/dev-workflow")" = "$HERE" ] || { echo "FAIL: marketplace plugin should point at current checkout"; exit 1; }
 
 echo "PASS tests/install-codex.sh"

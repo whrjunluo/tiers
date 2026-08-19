@@ -52,6 +52,7 @@ Concept Brief: none | concise reference
 Public acceptance seam:
 Acceptance authority: User Verified | Automated Verified
 Execution fit:
+  Loaded skill: resolved SKILL path + SHA-256
   Execution capability / effort / reason: host route for this task
   Tool capability: observed preflight for a required tool
   Worktree / service:
@@ -59,6 +60,8 @@ Checkpoint: blocked | ready for verification | verified | committable when autho
 ```
 
 `Checkpoint` 是当前事实摘要，不是新的 controller state。用户沉默不能产生 verified；未观察到验证命令结束且 exit code 0，不能产生 Automated Verified。
+
+开工时记录实际加载的 `SKILL.md` resolved path 与 SHA-256；若同名来源不止一个且不能证明解析到唯一内容，先报告 BLOCKED，不进入实现。
 
 `Execution capability` 是本次会话的执行路线（使用宿主的词汇，例如 `routine`、`fast` 或 `strong`）及 effort 与选择理由；普通 executor 不得静默继承父会话的高成本路线。`Tool capability` 只是实际 preflight 观察，例如 Figma 可用、codegraph `cli-only` 或 graph 不可用；不得把 tool preflight 结果当作 execution capability，也不得把执行路线当作工具已验证。
 
@@ -130,6 +133,8 @@ tier 只决定风险与验证深度，不再决定固定对话或 skill 顺序�
 ### L2 — 共享行为 / 消费者变化
 
 修改既有共享逻辑、契约或消费者。重点是影响面和回归验证，而不是轻量 spec 仪式。读消费方或 codegraph 足以证明边界后直接执行；影响面超预期时重判。
+
+将既有 UI 资产迁入共享 Scaffold 并供另一产品消费，或修改已有多消费者的共享组件，属于跨消费者/public seam 的 L2，不是 L3 isolated addition。编辑共享组件前必须完成源组件到 public seam 的映射与消费者影响审计，读取 Deep Module lens，并只定义一个组件的 Current Slice 与首次可见保真 checkpoint；审计未完成不得修改共享组件。
 
 ### L3 — 已知 bug / 隔离新增
 

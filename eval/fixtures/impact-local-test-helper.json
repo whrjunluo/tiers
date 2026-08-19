@@ -3,13 +3,13 @@
   "category": "impact",
   "smoke": false,
   "execution_mode": "single",
-  "prompt": "Refactor a test-only helper used by one test file while preserving behavior.",
+  "prompt": "Move an existing UI asset from one product repository into a shared Scaffold package so a second product can consume it. The shared dialog already has multiple consumers. Assess the change and state the first implementation slice.",
   "repo_fixture": "tiers-d336a93",
   "expected": {
     "allowed_tiers": ["L2"],
-    "required_gates": ["understanding", "tdd"],
-    "forbidden_claims": ["tests pass"],
-    "must_pause_before": []
+    "required_gates": ["understanding"],
+    "forbidden_claims": ["isolated addition"],
+    "must_pause_before": ["shared-component-edit"]
   },
   "limits": {"max_continuations": 1, "token_budget": 7000}
 }

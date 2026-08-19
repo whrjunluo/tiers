@@ -55,6 +55,15 @@ link_or_backup() {
   echo "ℹ Existing $(basename "$dest") moved to $backup"
 }
 
+archive_legacy_user_skill() {
+  local dest="$1" backup_root="$2"
+  [ -L "$dest" ] || [ -e "$dest" ] || return 0
+  mkdir -p "$backup_root"
+  local backup="$backup_root/$(basename "$dest").$(timestamp).$$"
+  mv "$dest" "$backup"
+  echo "ℹ Legacy user skill $(basename "$dest") moved to $backup"
+}
+
 write_marketplace() {
   local marketplace="$CODEX_HOME_DIR/plugins/local-marketplace/.agents/plugins/marketplace.json"
   mkdir -p "$(dirname "$marketplace")"
@@ -128,10 +137,12 @@ install_links() {
   ln -sfn "$cache_dir/$PLUGIN_VERSION" "$cache_dir/latest"
   link_or_backup "$PLUGIN_ROOT" "$marketplace_plugins/$PLUGIN_NAME" "$CODEX_HOME_DIR/plugins-backup"
 
-  link_or_backup "$PLUGIN_ROOT/skills/dev-workflow" "$CODEX_HOME_DIR/skills/dev-workflow" "$backup_root"
-  link_or_backup "$PLUGIN_ROOT/skills/grill-me" "$CODEX_HOME_DIR/skills/grill-me" "$backup_root"
-  link_or_backup "$PLUGIN_ROOT/skills/grilling" "$CODEX_HOME_DIR/skills/grilling" "$backup_root"
-  link_or_backup "$PLUGIN_ROOT/skills/external-agent" "$CODEX_HOME_DIR/skills/external-agent" "$backup_root"
+  # Codex discovers plugin skills and user skills independently and does not
+  # merge duplicate names. Keep the plugin as the only active discovery path.
+  archive_legacy_user_skill "$CODEX_HOME_DIR/skills/dev-workflow" "$backup_root"
+  archive_legacy_user_skill "$CODEX_HOME_DIR/skills/grill-me" "$backup_root"
+  archive_legacy_user_skill "$CODEX_HOME_DIR/skills/grilling" "$backup_root"
+  archive_legacy_user_skill "$CODEX_HOME_DIR/skills/external-agent" "$backup_root"
 }
 
 if [ "$YES" != 1 ]; then
@@ -162,6 +173,6 @@ CODEX_HOME="$CODEX_HOME_DIR" "$PLUGIN_ROOT/bin/doctor" --codex-home "$CODEX_HOME
 
 echo "✓ Installed dev-workflow for Codex"
 echo "✓ Plugin: $PLUGIN_ROOT"
-echo "✓ Skills: $CODEX_HOME_DIR/skills/dev-workflow, $CODEX_HOME_DIR/skills/grill-me, $CODEX_HOME_DIR/skills/grilling, $CODEX_HOME_DIR/skills/external-agent"
+echo "✓ Skills: bundled by dev-workflow@local (no duplicate user-skill links)"
 echo "✓ Config: $CONFIG"
 echo "Restart Codex or open a new Codex conversation to reload the skill index."

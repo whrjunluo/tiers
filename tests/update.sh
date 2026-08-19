@@ -17,10 +17,11 @@ ln -sfn "$SBOX/stale-cursor" "$CURSOR_HOME/skills/dev-workflow"
 ln -sfn "$SBOX/stale-trae" "$TRAE_HOME/skills/dev-workflow"
 
 out="$(bash "$HERE/bin/update" --codex --cursor --trae)"
-[ "$(readlink "$CODEX_HOME/skills/dev-workflow")" = "$HERE/skills/dev-workflow" ] || { echo "FAIL: Codex skill link not refreshed"; exit 1; }
+[ ! -e "$CODEX_HOME/skills/dev-workflow" ] && [ ! -L "$CODEX_HOME/skills/dev-workflow" ] || { echo "FAIL: Codex update must remove duplicate user-skill discovery"; exit 1; }
+ls "$CODEX_HOME/skills-backup"/dev-workflow.* >/dev/null || { echo "FAIL: stale Codex skill link not backed up"; exit 1; }
 [ "$(readlink "$CURSOR_HOME/skills/dev-workflow")" = "$HERE/skills/dev-workflow" ] || { echo "FAIL: Cursor skill link not refreshed"; exit 1; }
 [ "$(readlink "$TRAE_HOME/skills/dev-workflow")" = "$HERE/skills/dev-workflow" ] || { echo "FAIL: TRAE skill link not refreshed"; exit 1; }
-[ "$(readlink "$CODEX_HOME/skills/grilling")" = "$HERE/skills/grilling" ] || { echo "FAIL: Codex grilling skill link not refreshed"; exit 1; }
+[ ! -e "$CODEX_HOME/skills/grilling" ] && [ ! -L "$CODEX_HOME/skills/grilling" ] || { echo "FAIL: Codex bundled skills must not also remain user skills"; exit 1; }
 [ "$(readlink "$CURSOR_HOME/skills/grilling")" = "$HERE/skills/grilling" ] || { echo "FAIL: Cursor grilling skill link not refreshed"; exit 1; }
 [ "$(readlink "$TRAE_HOME/skills/grilling")" = "$HERE/skills/grilling" ] || { echo "FAIL: TRAE grilling skill link not refreshed"; exit 1; }
 echo "$out" | grep -q 'Updated dev-workflow 0.13.2' || { echo "FAIL: update summary missing"; echo "$out"; exit 1; }
