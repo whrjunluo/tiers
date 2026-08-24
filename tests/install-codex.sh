@@ -33,9 +33,19 @@ done
 grep -q '\[plugins."dev-workflow@local"\]' "$CODEX_HOME/config.toml" || { echo "FAIL: plugin config missing"; exit 1; }
 grep -q 'enabled = true' "$CODEX_HOME/config.toml" || { echo "FAIL: plugin not enabled"; exit 1; }
 ls "$CODEX_HOME/skills-backup"/dev-workflow.* >/dev/null || { echo "FAIL: old skill not backed up"; exit 1; }
-[ -L "$CODEX_HOME/plugins/cache/local/dev-workflow/$version" ] || { echo "FAIL: manifest-version cache link missing"; exit 1; }
-[ "$(readlink "$CODEX_HOME/plugins/cache/local/dev-workflow/$version")" = "$HERE" ] || { echo "FAIL: version cache should point at current checkout"; exit 1; }
-[ "$(readlink "$CODEX_HOME/plugins/cache/local/dev-workflow/latest")" = "$CODEX_HOME/plugins/cache/local/dev-workflow/$version" ] || { echo "FAIL: latest cache link should use manifest version"; exit 1; }
+[ -f "$CODEX_HOME/plugins/cache/local/dev-workflow/$version/skills/dev-workflow/SKILL.md" ] || { echo "FAIL: installed plugin snapshot missing"; exit 1; }
+[ "$(shasum -a 256 "$CODEX_HOME/plugins/cache/local/dev-workflow/$version/skills/dev-workflow/SKILL.md" | awk '{print $1}')" = "$(shasum -a 256 "$HERE/skills/dev-workflow/SKILL.md" | awk '{print $1}')" ] || { echo "FAIL: installed plugin snapshot differs from source"; exit 1; }
 [ "$(readlink "$CODEX_HOME/plugins/local-marketplace/plugins/dev-workflow")" = "$HERE" ] || { echo "FAIL: marketplace plugin should point at current checkout"; exit 1; }
+
+plugin_list="$(codex plugin list --marketplace local --json)"
+python3 - "$plugin_list" <<'PY'
+import json
+import sys
+
+installed = json.loads(sys.argv[1])["installed"]
+matches = [entry for entry in installed if entry["pluginId"] == "dev-workflow@local"]
+if len(matches) != 1 or not matches[0]["installed"] or not matches[0]["enabled"]:
+    raise SystemExit("FAIL: installer must register one installed, enabled dev-workflow@local plugin")
+PY
 
 echo "PASS tests/install-codex.sh"

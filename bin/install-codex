@@ -154,6 +154,8 @@ fi
 write_marketplace
 install_links
 ensure_config
+command -v codex >/dev/null 2>&1 || die "Codex CLI is required to register dev-workflow@local"
+CODEX_HOME="$CODEX_HOME_DIR" codex plugin add "$PLUGIN_NAME@$MARKETPLACE_NAME" --json >/dev/null
 
 CODEX_HOME="$CODEX_HOME_DIR" DEV_WORKFLOW_PLUGIN_ROOT="$PLUGIN_ROOT" "$PLUGIN_ROOT/scripts/learnings.sh" ready >/dev/null || true
 
