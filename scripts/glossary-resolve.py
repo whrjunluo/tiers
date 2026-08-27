@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 MARKER = re.compile(r"^\s*Ubiquitous Language:\s*(.+?)\s*$")
 HEADING = re.compile(r"^(#{1,6})\s+(.+?)(?:\s+#+\s*)?$")
-FENCE = re.compile(r"^( {0,3})([`~]{3,})([^\n]*)$")
+FENCE = re.compile(r"^( {0,3})((?:`{3,})|(?:~{3,}))([^\n]*)$")
 class GlossaryBlocked(Exception):
     def __init__(self, reason, detail, exit_code): self.reason, self.detail, self.exit_code = reason, detail, exit_code
 @dataclass(frozen=True)
@@ -16,9 +16,12 @@ def _blocked(reason, detail, exit_code): return GlossaryBlocked(reason, detail, 
 def _resolve_path(path, *, strict, reason, detail, exit_code):
     try: return path.resolve(strict=strict)
     except (OSError, RuntimeError) as exc: raise _blocked(reason, f"{detail}: {exc}", exit_code) from exc
+def _expand_declared_path(declared, *, detail):
+    try: return Path(declared).expanduser()
+    except RuntimeError as exc: raise _blocked("glossary-target-unavailable", f"{detail}: {exc}", 4) from exc
 def _read_lines(path, *, reason, detail, exit_code):
     try: return path.read_text(encoding="utf-8").splitlines(keepends=True)
-    except UnicodeDecodeError as exc: raise _blocked("glossary-input-invalid", f"{path}: {exc}", 5) from exc
+    except UnicodeDecodeError as exc: raise _blocked(reason, f"{detail}: {exc}", exit_code) from exc
     except OSError as exc: raise _blocked(reason, f"{detail}: {exc}", exit_code) from exc
 def _outside_fences(lines):
     fence = None
@@ -47,7 +50,7 @@ def _entry_markers(entry):
     if not entry.is_file(): raise _blocked("glossary-input-invalid", f"knowledge entry unavailable: {entry}", 5)
     return [m.group(1).strip() for _, line, visible in _outside_fences(_read_lines(entry, reason="glossary-input-invalid", detail=str(entry), exit_code=5)) if visible and (m := MARKER.match(line.rstrip("\n")))]
 def _canonical_target(entry, declared):
-    candidate=Path(declared).expanduser(); candidate = entry.parent / candidate if not candidate.is_absolute() else candidate
+    candidate=_expand_declared_path(declared, detail=f"{entry} declares unavailable target {declared}"); candidate = entry.parent / candidate if not candidate.is_absolute() else candidate
     canonical=_resolve_path(candidate, strict=False, reason="glossary-target-unavailable", detail=f"{entry} declares unavailable target {candidate}", exit_code=4)
     if not canonical.is_file() or not os.access(canonical, os.R_OK): raise _blocked("glossary-target-unavailable", f"{entry} declares unavailable target {canonical}", 4)
     return _resolve_path(canonical, strict=True, reason="glossary-target-unavailable", detail=f"{entry} declares unavailable target {canonical}", exit_code=4)

@@ -107,15 +107,104 @@ class GlossaryResolveTest(unittest.TestCase):
         self.assertNotIn("Fake Heading", completed.stdout)
         self.assertNotIn("Real Heading", completed.stdout)
 
-    def test_invalid_utf8_blocks_as_input_invalid(self):
+    def test_discover_treats_mixed_backtick_tilde_run_as_backtick_info_string(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            repo = root / "repo"
+            repo.mkdir()
+            (repo / "src").mkdir()
+            glossary = root / "GLOSSARY.md"
+            glossary.write_text(
+                "# Product Terms\n\n"
+                "```~~~\n"
+                "## Fake Heading\n"
+                "```\n\n"
+                "## Real Heading\n"
+                "Visible definition.\n",
+                encoding="utf-8",
+            )
+            (repo / "AGENTS.md").write_text(f"Ubiquitous Language: {glossary}\n", encoding="utf-8")
+
+            completed = run_resolver("discover", "--repo", str(repo), "--scope", str(repo / "src"))
+
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        self.assertIn("HEADING: 2|Real Heading|7", completed.stdout)
+        self.assertNotIn("Fake Heading", completed.stdout)
+
+    def test_discover_treats_mixed_tilde_backtick_run_as_tilde_info_string(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            repo = root / "repo"
+            repo.mkdir()
+            (repo / "src").mkdir()
+            glossary = root / "GLOSSARY.md"
+            glossary.write_text(
+                "# Product Terms\n\n"
+                "~~~```\n"
+                "## Fake Heading\n"
+                "~~~\n\n"
+                "## Real Heading\n"
+                "Visible definition.\n",
+                encoding="utf-8",
+            )
+            (repo / "AGENTS.md").write_text(f"Ubiquitous Language: {glossary}\n", encoding="utf-8")
+
+            completed = run_resolver("discover", "--repo", str(repo), "--scope", str(repo / "src"))
+
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        self.assertIn("HEADING: 2|Real Heading|7", completed.stdout)
+        self.assertNotIn("Fake Heading", completed.stdout)
+
+    def test_invalid_utf8_in_load_source_blocks_as_target_unavailable(self):
         with tempfile.TemporaryDirectory() as tmp:
             source = pathlib.Path(tmp) / "bad.md"
             source.write_bytes(b"## Heading\n\xff\n")
 
             completed = run_resolver("load", "--source", str(source), "--section", "Heading")
 
+        self.assertEqual(completed.returncode, 4)
+        self.assertIn("BLOCKED glossary-target-unavailable", completed.stderr)
+
+    def test_invalid_utf8_in_explicit_entry_blocks_as_input_invalid(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            repo = root / "repo"
+            repo.mkdir()
+            (repo / "src").mkdir()
+            entry = root / "bad-agents.md"
+            entry.write_bytes(b"Ubiquitous Language: ./GLOSSARY.md\n\xff\n")
+
+            completed = run_resolver("discover", "--repo", str(repo), "--scope", str(repo / "src"), "--entry", str(entry))
+
         self.assertEqual(completed.returncode, 5)
         self.assertIn("BLOCKED glossary-input-invalid", completed.stderr)
+
+    def test_invalid_utf8_in_declared_target_blocks_as_target_unavailable(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            repo = root / "repo"
+            repo.mkdir()
+            (repo / "src").mkdir()
+            glossary = root / "GLOSSARY.md"
+            glossary.write_bytes(b"## Heading\n\xff\n")
+            (repo / "AGENTS.md").write_text(f"Ubiquitous Language: {glossary}\n", encoding="utf-8")
+
+            completed = run_resolver("discover", "--repo", str(repo), "--scope", str(repo / "src"))
+
+        self.assertEqual(completed.returncode, 4)
+        self.assertIn("BLOCKED glossary-target-unavailable", completed.stderr)
+
+    def test_unresolvable_expanduser_blocks_as_target_unavailable(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            repo = root / "repo"
+            repo.mkdir()
+            (repo / "src").mkdir()
+            (repo / "AGENTS.md").write_text("Ubiquitous Language: ~missing-user/glossary.md\n", encoding="utf-8")
+            completed = run_resolver("discover", "--repo", str(repo), "--scope", str(repo / "src"))
+
+        self.assertEqual(completed.returncode, 4)
+        self.assertIn("BLOCKED glossary-target-unavailable", completed.stderr)
 
     @unittest.skipUnless(hasattr(pathlib.Path, "symlink_to"), "symlinks unsupported on this platform")
     def test_symlink_loop_blocks_as_target_unavailable(self):
