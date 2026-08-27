@@ -22,6 +22,8 @@ Router 只按真实任务事实选择相关 section。不要因为书名、关�
 
 **Stop:** 同一 context 的关键术语仍表达多个行为、context/owner 不清楚或 executor 需要发明状态/文案时暂停。语义一致不要求所有层词面完全相同。
 
+当触发原因涉及项目业务对象、状态、API 字段或跨端契约时，再读取 [Project Ubiquitous Language](ubiquitous-language.md) 完成唯一 authority 发现与相关章节加载；本 lens 不复制该操作协议。
+
 ## Deep Module
 
 **Trigger:** 修改需要理解大量文件、调用方或内部状态；需要新 public seam/API；当前结构放大 change amplification；拟议拆分产生转发型 shallow modules。

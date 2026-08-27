@@ -70,13 +70,15 @@ Checkpoint: blocked | ready for verification | verified | committable when autho
 | 任务事实 | 私有 lens |
 |---|---|
 | 新页面、整体产品概念或权威资产冲突 | [Conceptual Integrity](references/design-lenses.md#conceptual-integrity) |
-| 业务术语、状态或 bounded context 语义漂移 | [Ubiquitous Language](references/design-lenses.md#ubiquitous-language) |
+| 业务术语、状态或 bounded context 语义漂移 | [Ubiquitous Language](references/design-lenses.md#ubiquitous-language)；涉及业务对象、状态、API 字段或跨端契约时再读 [project glossary protocol](references/ubiquitous-language.md) |
 | 大文件、跨消费者修改、新 public seam 或模块边界 | [Deep Module](references/design-lenses.md#deep-module) |
 | 行为变化、Bug、需要先建立 seam | [Change and Feedback](references/design-lenses.md#change-and-feedback) |
 | 持久化、缓存、事件、同步、并发、重试或迁移 | [Data Reliability](references/design-lenses.md#data-reliability) |
 | 多团队、长期 API、大规模兼容迁移或依赖治理 | [Software Evolution](references/design-lenses.md#software-evolution) |
 
 ordinary small Slice 通常不读取任何额外 lens；一个任务通常只读取 0–2 个。关键词本身不能触发 lens，真实数据流、消费者、产品冲突和风险才可以。lens 的结论必须收敛回必要行动，不向用户倾倒理论摘要。
+
+语义相关 Slice 必须从项目声明解析唯一 glossary 并只加载相关章节；声明缺失、多份 authority、目标不可读或上层语义冲突时，对依赖该含义的实现报告 `BLOCKED`。代码和测试不能覆盖用户本轮裁决或项目 glossary；无领域语义依赖的普通 UI/style Slice 不读取 glossary。
 
 同一用户目标内的相邻小步自然连续：用户让会话继续、调整下一个细节或修正当前效果时，沿用现有上下文直接工作，不机械创建新 Slice、验收交接或额外批准。continuation 只授权继续，不等于接受上一项；只有语义明确的正向接受才能产生 `User Verified`。只有用户目标、业务不变量、public seam 或所需授权发生实质变化时，才重新界定边界。
 

@@ -5,6 +5,7 @@ HERE="$(cd "$(dirname "$0")/.." && pwd)"
 SKILL="$HERE/skills/dev-workflow/SKILL.md"
 BRIEF="$HERE/skills/dev-workflow/references/concept-brief.md"
 LENSES="$HERE/skills/dev-workflow/references/design-lenses.md"
+LANGUAGE="$HERE/skills/dev-workflow/references/ubiquitous-language.md"
 
 fail() {
   echo "FAIL: $1" >&2
@@ -24,9 +25,13 @@ grep -qF 'Session Execution Kernel' "$SKILL" || \
 grep -qF 'references/design-lenses.md' "$SKILL" || \
   fail "Router must link the private design-lenses reference"
 
+[ -f "$LANGUAGE" ] || fail "private ubiquitous-language reference missing"
+grep -qF 'references/ubiquitous-language.md' "$SKILL" || \
+  fail "Router must conditionally route project glossary discovery"
+
 for public_skill in \
   pairing-workflow implementation-workflow milestone-review \
-  design-lenses concept-language-lens deep-module-lens change-feedback-lens \
+  design-lenses concept-language-lens ubiquitous-language deep-module-lens change-feedback-lens \
   data-reliability-lens software-evolution-lens; do
   [ ! -e "$HERE/skills/$public_skill" ] || \
     fail "Session Execution Kernel must not publish $public_skill as a public skill"

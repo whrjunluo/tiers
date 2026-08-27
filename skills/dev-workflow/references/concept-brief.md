@@ -5,7 +5,13 @@
 ```text
 Concept / Owner:
 Intent + invariants:
-Ubiquitous terms / Avoid:
+Ubiquitous language:
+  source: <canonical glossary path + selected headings>
+  terms:
+    - term:
+      definition:
+      avoid:
+      maps: <technical field> -> <domain concept>
 Current Slice:
 Public acceptance seam:
   authority: User Verified | Automated Verified
@@ -22,3 +28,4 @@ Decision frontier:
 - conceptual owner 通常是用户及用户明确指定的权威项目资产；Figma 可拥有视觉/交互细节，但不自动拥有未声明的业务语义，代码现状也不自动等于目标定义。
 - tiers、Router、executor 和 reviewer 不得自行补全或重开产品语义；权威资产冲突且会改变当前 Slice 时，退回 owner 并暂停相应实现。
 - `Decision frontier.current Slice` 只记录会改变当前 Slice 用户行为、业务语义或 public seam 的阻塞决定；`later Slices` 可以保留，但当前实现不得提前决定。
+- 只有 Current Slice 依赖领域语义时才携带 `Ubiquitous language`；按 [Project Ubiquitous Language](ubiquitous-language.md) 解析唯一项目 glossary，并只写入当前 Slice 需要的定义、禁用表达和技术映射。声明缺失、多份 authority 或含义冲突时停止依赖该语义的实现，不从代码现状补全。
