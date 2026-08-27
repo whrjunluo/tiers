@@ -6,29 +6,34 @@ from dataclasses import dataclass
 from pathlib import Path
 MARKER = re.compile(r"^\s*Ubiquitous Language:\s*(.+?)\s*$")
 HEADING = re.compile(r"^(#{1,6})\s+(.+?)(?:\s+#+\s*)?$")
-FENCE = re.compile(r"^\s*(```+|~~~+)")
+FENCE = re.compile(r"^( {0,3})([`~]{3,})([^\n]*)$")
 class GlossaryBlocked(Exception):
     def __init__(self, reason, detail, exit_code): self.reason, self.detail, self.exit_code = reason, detail, exit_code
 @dataclass(frozen=True)
 class MarkdownHeading:
     level: int; title: str; line: int; start: int; end: int
 def _blocked(reason, detail, exit_code): return GlossaryBlocked(reason, detail, exit_code)
+def _resolve_path(path, *, strict, reason, detail, exit_code):
+    try: return path.resolve(strict=strict)
+    except (OSError, RuntimeError) as exc: raise _blocked(reason, f"{detail}: {exc}", exit_code) from exc
+def _read_lines(path, *, reason, detail, exit_code):
+    try: return path.read_text(encoding="utf-8").splitlines(keepends=True)
+    except UnicodeDecodeError as exc: raise _blocked("glossary-input-invalid", f"{path}: {exc}", 5) from exc
+    except OSError as exc: raise _blocked(reason, f"{detail}: {exc}", exit_code) from exc
 def _outside_fences(lines):
-    fence_char = None
+    fence = None
     for index, line in enumerate(lines):
         match = FENCE.match(line)
         if match:
-            current = match.group(1)[0]
-            if fence_char is None: fence_char = current
-            elif fence_char == current: fence_char = None
+            marker, suffix = match.group(2), match.group(3)
+            current = marker[0]
+            if fence is None: fence = current, len(marker)
+            elif fence[0] == current and len(marker) >= fence[1] and suffix.strip() == "": fence = None
             yield index, line, False; continue
-        yield index, line, fence_char is None
-def _read_lines(path):
-    try: return path.read_text(encoding="utf-8").splitlines(keepends=True)
-    except OSError as exc: raise _blocked("glossary-target-unavailable", f"{path}: {exc}", 4) from exc
+        yield index, line, fence is None
 def _applicable_agents(repo, scope):
-    try: repo, scope = repo.resolve(strict=True), scope.resolve(strict=True)
-    except OSError as exc: raise _blocked("glossary-input-invalid", str(exc), 5) from exc
+    repo = _resolve_path(repo, strict=True, reason="glossary-input-invalid", detail=str(repo), exit_code=5)
+    scope = _resolve_path(scope, strict=True, reason="glossary-input-invalid", detail=str(scope), exit_code=5)
     scope_dir = scope if scope.is_dir() else scope.parent
     try: scope_dir.relative_to(repo)
     except ValueError as exc: raise _blocked("glossary-input-invalid", f"scope {scope_dir} is outside repo {repo}", 5) from exc
@@ -40,14 +45,14 @@ def _applicable_agents(repo, scope):
     return [d / "AGENTS.md" for d in reversed(directories) if (d / "AGENTS.md").is_file()]
 def _entry_markers(entry):
     if not entry.is_file(): raise _blocked("glossary-input-invalid", f"knowledge entry unavailable: {entry}", 5)
-    return [m.group(1).strip() for _, line, visible in _outside_fences(_read_lines(entry)) if visible and (m := MARKER.match(line.rstrip("\n")))]
+    return [m.group(1).strip() for _, line, visible in _outside_fences(_read_lines(entry, reason="glossary-input-invalid", detail=str(entry), exit_code=5)) if visible and (m := MARKER.match(line.rstrip("\n")))]
 def _canonical_target(entry, declared):
     candidate=Path(declared).expanduser(); candidate = entry.parent / candidate if not candidate.is_absolute() else candidate
-    canonical=candidate.resolve(strict=False)
+    canonical=_resolve_path(candidate, strict=False, reason="glossary-target-unavailable", detail=f"{entry} declares unavailable target {candidate}", exit_code=4)
     if not canonical.is_file() or not os.access(canonical, os.R_OK): raise _blocked("glossary-target-unavailable", f"{entry} declares unavailable target {canonical}", 4)
-    return canonical.resolve()
+    return _resolve_path(canonical, strict=True, reason="glossary-target-unavailable", detail=f"{entry} declares unavailable target {canonical}", exit_code=4)
 def _markdown_headings(source):
-    lines=_read_lines(source); raw=[]
+    lines=_read_lines(source, reason="glossary-target-unavailable", detail=str(source), exit_code=4); raw=[]
     for index,line,visible in _outside_fences(lines):
         if visible and (m:=HEADING.match(line.rstrip("\n"))): raw.append((index,len(m.group(1)),m.group(2).strip()))
     headings=[]
@@ -58,7 +63,7 @@ def _markdown_headings(source):
         headings.append(MarkdownHeading(level,title,start+1,start,end))
     return lines, headings
 def discover(repo, scope, explicit_entries):
-    entries=_applicable_agents(repo,scope); entries.extend(e.resolve(strict=False) for e in explicit_entries); entries=list(dict.fromkeys(entries)); declarations=[]
+    entries=_applicable_agents(repo,scope); entries.extend(_resolve_path(e, strict=False, reason="glossary-input-invalid", detail=str(e), exit_code=5) for e in explicit_entries); entries=list(dict.fromkeys(entries)); declarations=[]
     for entry in entries: declarations.extend((entry,m) for m in _entry_markers(entry))
     if not declarations: raise _blocked("glossary-declaration-missing", "no applicable `Ubiquitous Language:` declaration", 2)
     targets={_canonical_target(e,d) for e,d in declarations}
@@ -67,7 +72,7 @@ def discover(repo, scope, explicit_entries):
     for h in headings: print(f"HEADING: {h.level}|{h.title}|{h.line}")
     return 0
 def load_sections(source, requested):
-    source=source.resolve(strict=False)
+    source=_resolve_path(source, strict=False, reason="glossary-target-unavailable", detail=str(source), exit_code=4)
     if not source.is_file() or not os.access(source,os.R_OK): raise _blocked("glossary-target-unavailable",str(source),4)
     lines,headings=_markdown_headings(source); selected=[]
     for title in requested:

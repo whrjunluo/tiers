@@ -2,6 +2,7 @@
 import pathlib
 import subprocess
 import sys
+import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -47,6 +48,92 @@ class GlossaryResolveTest(unittest.TestCase):
     def test_unavailable_target_blocks(self):
         repo = FIXTURES / "repo-unavailable"
         completed = run_resolver("discover", "--repo", str(repo), "--scope", str(repo / "src"))
+        self.assertEqual(completed.returncode, 4)
+        self.assertIn("BLOCKED glossary-target-unavailable", completed.stderr)
+
+    def test_discover_ignores_shorter_backticks_inside_longer_fence(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            repo = root / "repo"
+            repo.mkdir()
+            (repo / "src").mkdir()
+            (repo / "src" / "README.md").write_text("", encoding="utf-8")
+            glossary = root / "GLOSSARY.md"
+            glossary.write_text(
+                "# Product Terms\n\n"
+                "````\n"
+                "```md\n"
+                "## Fake Heading\n"
+                "Ubiquitous Language: ./fake.md\n"
+                "```\n"
+                "````\n\n"
+                "## Real Heading\n"
+                "Visible definition.\n",
+                encoding="utf-8",
+            )
+            (repo / "AGENTS.md").write_text(
+                f"Ubiquitous Language: {glossary}\n",
+                encoding="utf-8",
+            )
+
+            completed = run_resolver("discover", "--repo", str(repo), "--scope", str(repo / "src"))
+
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        self.assertIn(f"SOURCE: {glossary.resolve()}", completed.stdout)
+        self.assertIn("HEADING: 2|Real Heading|10", completed.stdout)
+        self.assertNotIn("Fake Heading", completed.stdout)
+        self.assertNotIn("fake.md", completed.stdout)
+
+    def test_load_ignores_indented_fake_heading_until_matching_long_fence_closes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = pathlib.Path(tmp) / "GLOSSARY.md"
+            source.write_text(
+                "  ~~~~\n"
+                "  ## Fake Heading\n"
+                "  ~~~\n"
+                "~~~~ extra\n"
+                "## Real Heading\n"
+                "Visible definition.\n"
+                "~~~~\n"
+                "## Another Heading\n"
+                "Shown after closure.\n",
+                encoding="utf-8",
+            )
+
+            completed = run_resolver("load", "--source", str(source), "--section", "Another Heading")
+
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        self.assertIn("## Another Heading", completed.stdout)
+        self.assertNotIn("Fake Heading", completed.stdout)
+        self.assertNotIn("Real Heading", completed.stdout)
+
+    def test_invalid_utf8_blocks_as_input_invalid(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = pathlib.Path(tmp) / "bad.md"
+            source.write_bytes(b"## Heading\n\xff\n")
+
+            completed = run_resolver("load", "--source", str(source), "--section", "Heading")
+
+        self.assertEqual(completed.returncode, 5)
+        self.assertIn("BLOCKED glossary-input-invalid", completed.stderr)
+
+    @unittest.skipUnless(hasattr(pathlib.Path, "symlink_to"), "symlinks unsupported on this platform")
+    def test_symlink_loop_blocks_as_target_unavailable(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            repo = root / "repo"
+            repo.mkdir()
+            (repo / "src").mkdir()
+            (repo / "src" / "README.md").write_text("", encoding="utf-8")
+            loop = root / "loop.md"
+            loop.symlink_to(loop)
+            (repo / "AGENTS.md").write_text(
+                f"Ubiquitous Language: {loop}\n",
+                encoding="utf-8",
+            )
+
+            completed = run_resolver("discover", "--repo", str(repo), "--scope", str(repo / "src"))
+
         self.assertEqual(completed.returncode, 4)
         self.assertIn("BLOCKED glossary-target-unavailable", completed.stderr)
 

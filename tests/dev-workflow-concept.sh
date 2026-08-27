@@ -18,6 +18,18 @@ fail() {
 grep -qF 'references/concept-brief.md' "$SKILL" || \
   fail "dev-workflow must route conceptual alignment through the private Concept Brief reference"
 
+grep -qF 'source: <canonical glossary path + selected headings>' "$BRIEF" || \
+  fail "Concept Brief must expose a glossary source slot"
+
+grep -qF 'definition:' "$BRIEF" || \
+  fail "Concept Brief must expose term definition slots"
+
+grep -qF 'avoid:' "$BRIEF" || \
+  fail "Concept Brief must expose avoid-language slots"
+
+grep -qF 'maps: <technical field> -> <domain concept>' "$BRIEF" || \
+  fail "Concept Brief must expose technical-to-domain mapping slots"
+
 grep -qF 'Session Execution Kernel' "$SKILL" || \
   fail "dev-workflow must expose the minimal Session Execution Kernel"
 
