@@ -40,6 +40,12 @@ grep -qF 'Explain-back' "$LENSES" || \
   fail "Change and Feedback must state conditional explain-back"
 grep -qF 'Bug Interpreter First' "$LENSES" || \
   fail "Change and Feedback must state interpreter-first debugging"
+grep -qF 'Feedback signal' "$LENSES" || \
+  fail "Change and Feedback must define an optional feedback signal"
+grep -qF 'correction | friction | gap' "$LENSES" || \
+  fail "Feedback signal must expose correction/friction/gap kinds"
+grep -qF 'Source session' "$LENSES" || \
+  fail "Feedback signal must expose an optional source session pointer"
 grep -qF 'references/design-lenses.md' "$SKILL" || \
   fail "Router must link the private design-lenses reference"
 
