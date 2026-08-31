@@ -65,6 +65,32 @@ concurrency/retry implications, let the owner choose the root-cause hypothesis
 and boundary, then write the regression test and fix and rerun the reproduction.
 Do not treat a try/catch, null guard, or fallback as diagnosis.
 
+**Feedback Capture:** When a user explicitly reports a workflow correction,
+friction, or guidance gap—or the session observes one—optionally record a
+bounded diagnostic summary. Do not emit a `none` record for ordinary work.
+
+```text
+Feedback signal: correction | friction | gap
+Context: project/task/Current Slice; loaded skill path + SHA; route capability/effort; tool/worktree/service
+Observed: <short fact, including exit code when relevant>
+Expected: <short desired behavior>
+Evidence: <user statement, command, commit, or external report path>
+Source session: <optional thread-id + turn/time or explicitly approved share link>
+Scope: session | project | tiers-candidate
+```
+
+Keep the normal summary within 120–180 tokens and never exceed 320 tokens.
+Keep facts separate from `Attribution candidate` (workflow, project semantics,
+tool/runtime, scope change, or unknown); attribution is a hypothesis, not a
+root-cause verdict. `Source session` is one optional trace pointer, not a copy
+of the transcript. Prefer an internal thread/message pointer; create a share
+link only on explicit owner request, and never auto-share sensitive or
+unreleased content. Feedback is diagnostic evidence only: it does not create
+User Verified, Automated Verified, commit authorization, or controller state.
+Store product feedback in project context/issue and tiers feedback through the
+existing `learnings.sh add` categories; a single signal never changes a global
+rule.
+
 ## Data Reliability
 
 **Trigger:** Slice 涉及持久化、缓存、派生视图、事件、队列、复制、同步、并发、重试或迁移。
