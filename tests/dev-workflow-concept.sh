@@ -34,6 +34,12 @@ grep -qF 'Session Execution Kernel' "$SKILL" || \
   fail "dev-workflow must expose the minimal Session Execution Kernel"
 
 [ -f "$LENSES" ] || fail "private design-lenses reference missing"
+grep -qF 'Owner Boundary' "$LENSES" || \
+  fail "Change and Feedback must state owner boundary"
+grep -qF 'Explain-back' "$LENSES" || \
+  fail "Change and Feedback must state conditional explain-back"
+grep -qF 'Bug Interpreter First' "$LENSES" || \
+  fail "Change and Feedback must state interpreter-first debugging"
 grep -qF 'references/design-lenses.md' "$SKILL" || \
   fail "Router must link the private design-lenses reference"
 

@@ -44,6 +44,27 @@ Router 只按真实任务事实选择相关 section。不要因为书名、关�
 
 **Stop:** 测试只能看源码字符串、seam creation 扩成无关重构、实现跑出下一反馈范围或准备原样重试时暂停。重试必须改变假设、输入、工具、能力或策略。
 
+**Owner Boundary:** For shared behavior, public seams, complex state/data paths,
+or business contracts, the owner decides meaning, boundary, seam, and
+acceptance authority. The executor chooses local implementation details. If a
+change to the seam, module boundary, data flow, or product meaning is needed,
+report the requested decision and stop dependent work; do not silently widen
+the Slice.
+
+**Explain-back:** Before an authorized commit, give one short plain-language
+map only when the Slice changes a shared module/public seam, has a complex
+state/data path, or the implementer cannot explain it quickly: problem solved;
+path/state changes; side effects and uncovered boundaries; why it fits the
+owner-approved boundary. This is a comprehension check, not User Verified, a
+controller state, or a new approval role. Ordinary local UI/style work does not
+acquire this step.
+
+**Bug Interpreter First:** For an uncertain bug, make the smallest
+reproduction, ask the executor to explain inputs, path, side effects, and
+concurrency/retry implications, let the owner choose the root-cause hypothesis
+and boundary, then write the regression test and fix and rerun the reproduction.
+Do not treat a try/catch, null guard, or fallback as diagnosis.
+
 ## Data Reliability
 
 **Trigger:** Slice 涉及持久化、缓存、派生视图、事件、队列、复制、同步、并发、重试或迁移。
