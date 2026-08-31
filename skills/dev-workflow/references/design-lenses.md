@@ -75,6 +75,7 @@ Context: project/task/Current Slice; loaded skill path + SHA; route capability/e
 Observed: <short fact, including exit code when relevant>
 Expected: <short desired behavior>
 Evidence: <user statement, command, commit, or external report path>
+Attribution candidate: workflow | project semantics | tool/runtime | scope change | unknown
 Source session: <optional thread-id + turn/time or explicitly approved share link>
 Scope: session | project | tiers-candidate
 ```
