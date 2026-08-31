@@ -17,6 +17,7 @@ Feedback signal: correction | friction | gap
 Observed: <实际发生的事实>
 Expected: <期望行为>
 Evidence: <任务、命令、commit 或明确用户反馈>
+Source session: <optional thread-id + turn/time or explicitly approved share link>
 Scope: session | project | tiers-candidate
 ```
 
@@ -24,6 +25,9 @@ Scope: session | project | tiers-candidate
 - `friction` 表示恢复失败、等待过长、重复工作或不必要的仪式。
 - `gap` 表示现有 skill 没有引导出所需动作。
 - 不输出 `none`，不要求普通任务评分；用户可以用自然语言明确要求记录反馈。
+- `Source session` 是可选追溯指针：默认记录内部 thread-id 与 turn/time；只有 owner 明确要求跨人或跨设备查看时才生成 immutable share link。
+- 一条反馈最多保留一个来源指针；指针指向原会话，不复制原始 prompt、代码、日志或完整 transcript。
+- 含敏感业务数据、凭证或未发布信息的会话不得自动生成 share link；必要时只记录内部 thread-id 或本地 evidence 路径。
 - Feedback signal 不是 `User Verified`、`Automated Verified`、commit 授权或 controller checkpoint。
 
 ## Storage and review
@@ -41,4 +45,4 @@ Scope: session | project | tiers-candidate
 
 ## Validation
 
-结构检查只确认 private reference 保留三类信号和验收隔离约束；真实会话观察应验证有反馈时能记录、无反馈的普通 UI Slice 不会增加输出。验证结果作为诊断证据，不作为新的完成门。
+结构检查只确认 private reference 保留三类信号、可选来源指针和验收隔离约束；真实会话观察应验证有反馈时能记录、无反馈的普通 UI Slice 不会增加输出。验证结果作为诊断证据，不作为新的完成门。
