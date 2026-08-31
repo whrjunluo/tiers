@@ -40,6 +40,14 @@ grep -qF 'Explain-back' "$LENSES" || \
   fail "Change and Feedback must state conditional explain-back"
 grep -qF 'Bug Interpreter First' "$LENSES" || \
   fail "Change and Feedback must state interpreter-first debugging"
+grep -qF 'Failure-Preserving Debugging' "$LENSES" || \
+  fail "Change and Feedback must route error handling through failure-preserving debugging"
+grep -qF 'Unknown errors must be rethrown' "$LENSES" || \
+  fail "Failure-preserving debugging must keep unknown errors observable"
+grep -qF 'Fallback is not verification' "$LENSES" || \
+  fail "Failure-preserving debugging must not treat fallback as test success"
+grep -qF 'Failure checkpoint' "$LENSES" || \
+  fail "Failure-preserving debugging must require an observable failure checkpoint"
 grep -qF 'Feedback signal' "$LENSES" || \
   fail "Change and Feedback must define an optional feedback signal"
 grep -qF 'correction | friction | gap' "$LENSES" || \

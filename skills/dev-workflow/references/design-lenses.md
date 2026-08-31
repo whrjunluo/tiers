@@ -65,6 +65,39 @@ concurrency/retry implications, let the owner choose the root-cause hypothesis
 and boundary, then write the regression test and fix and rerun the reproduction.
 Do not treat a try/catch, null guard, or fallback as diagnosis.
 
+**Failure-Preserving Debugging:** Load this section only when a task has a
+test/runtime failure, or proposes a catch, fallback, retry, or error message
+without an observable cause. Before changing behavior, preserve the first
+failure with its command, exit code, original error/stack when available, and
+the operation boundary. Classify the error as expected cancellation,
+explicitly recoverable, or unknown. Catch only the narrow boundary that owns a
+classified recoverable case; keep the original diagnostic context.
+**Unknown errors must be rethrown** (or returned as an explicit failure
+carrying its cause), never converted into success or an unqualified fallback.
+A user-facing fallback may keep the product usable, but
+**Fallback is not verification** and
+must not erase the failure evidence. The observation channel may be the
+runtime's appropriate log or test result; a noisy `console.error` is not itself
+the requirement. The minimum behavior test set covers success, failure, and
+the key boundary where an unknown error must remain observable.
+
+```text
+Failure checkpoint:
+First observed failure: <fact>
+Command / exit_code: <command> / <code>
+Error boundary: <operation or module>
+Error class: cancellation | recoverable | unknown
+Original cause preserved: yes | no
+Fallback allowed: yes | no (why)
+Next smallest reproduction or test: <action>
+```
+
+Stop and report `BLOCKED` when the failure cannot be reproduced, the proposed
+catch has no classified error contract, the original cause would be lost, or
+the only way to make a test pass is to swallow the exception. This checkpoint
+is a bounded session note, not a controller state, schema, or new approval
+role.
+
 **Feedback Capture:** When a user explicitly reports a workflow correction,
 friction, or guidance gap—or the session observes one—optionally record a
 bounded diagnostic summary. Do not emit a `none` record for ordinary work.
