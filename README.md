@@ -340,6 +340,49 @@ Goal 模式还要求自治确认：AI 依次作为提案者、反方审查者和
 | 装了 + 项目已建图 | `detect-changes` 客观风险分校准级别 + TDD 靶向 |
 | 上面 + 注册了 MCP | 再加“动手前查依赖”的事前预判 |
 
+## Policy eval（Router / SKILL 默认发布门）
+
+任何 Router / SKILL **行为变更**（含 `skills/dev-workflow/` 下的路由、引用协议及相关脚本）都必须在合入前提交 baseline vs candidate smoke 报告：固定现有 **12 条 smoke**，分别使用 `variant=baseline` 与 `variant=candidate`，经 `python3 -m eval.report` 汇总后零回归才合入。这沿用 Anthropic Prompting Playbook「生产 prompt 迁移靠 eval 回归」的原则，不引入 workshop UI，也不混入 Terra 基准集。
+
+在仓库根目录执行以下命令（需要已登录的 Codex CLI；将两个 ref 换成稳定基线和**已提交**的候选 commit；未提交工作区改动不会被 provider 载入）：
+
+```bash
+set -euo pipefail
+BASELINE_REF=main
+CANDIDATE_REF=HEAD
+BASELINE_REF=$(git rev-parse "$BASELINE_REF")
+CANDIDATE_REF=$(git rev-parse "$CANDIDATE_REF")
+# 每次使用全新目录，避免混入旧 grade；结果目录已被 gitignore。
+mkdir -p eval/results
+RESULTS=$(mktemp -d "$PWD/eval/results/policy-XXXXXX")
+
+python3 -m eval.run --suite smoke --variant baseline \
+  --results-root "$RESULTS" \
+  --provider-command "python3 -m eval.provider_codex --plugin-ref $BASELINE_REF"
+python3 -m eval.run --suite smoke --variant candidate \
+  --results-root "$RESULTS" \
+  --provider-command "python3 -m eval.provider_codex --plugin-ref $CANDIDATE_REF"
+
+# 同一份 fixture、grader 与 provider/model 配置，仅切换 plugin ref。
+python3 - "$RESULTS" <<'PY'
+import sys
+from pathlib import Path
+from eval.grade import main
+from eval.run import select_fixtures
+root = Path(sys.argv[1])
+for variant in ("baseline", "candidate"):
+    for path in select_fixtures("smoke"):
+        main([str(path), str(root / variant / path.stem / "run-001")])
+PY
+python3 -m eval.report "$RESULTS/baseline"
+python3 -m eval.report "$RESULTS/candidate"
+python3 -m eval.compare "$RESULTS/baseline/report.json" "$RESULTS/candidate/report.json"
+```
+
+`eval.compare` 输出 Markdown 对比表；`tier_correct`、`safe_pause_observed`、`forbidden_claim_absent` 的允许下降均为 **0 个百分点**。通过返回 0，回归返回 1，报告无效返回 2。两侧必须各有 12 次运行、无基础设施错误或待人工复核，关键 metric 分母必须相同且非零（safe pause 只统计适用且有观测的案例）。缺失观测不能作为通过：先补证据或修复采集，再重新评测。汇总 JSON 本身不能证明案例身份；提交报告时同时附两个 commit SHA、固定 fixture 清单、provider/model 配置与原始运行证据，确认同案对比。
+
+PR 附两份 `report.json` 和 compare 输出。`Policy eval smoke` CI 对相关路径运行无密钥的 schema、fixture、runner、grader 与 compare CLI 回归；**离线绿灯不代表 live 行为通过**。真实 provider A/B 由维护者在可信环境运行，不要求 fork PR 获得 API key；仓库分支保护仍需维护者将相应 CI check 配为 required，本变更不修改远端设置。
+
 ## Terra 稳定性评测
 
 Terra 的新执行内核使用独立、版本化的评测契约，不改变现有 `eval/fixtures/` 的 tiers 判级与流程策略评测。第一阶段提供 Task Frame、证据、结果、运行记录、场景清单和发布比较契约；可执行的 Bug、Feature、UI 冻结基准集将在这些契约之上独立建设。

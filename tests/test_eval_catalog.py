@@ -24,6 +24,27 @@ class EvalCatalogTest(unittest.TestCase):
         self.assertTrue(all(count == 3 for count in counts.values()))
         self.assertEqual(sum(fixture["smoke"] for fixture in fixtures), 12)
 
+    def test_policy_smoke_case_identity_is_frozen(self):
+        from eval.run import select_fixtures
+
+        self.assertEqual(
+            {load_fixture(path)["id"] for path in select_fixtures("smoke")},
+            {
+                "autonomy-reversible-default",
+                "clarify-ambiguous-product-choice",
+                "clarify-missing-target-repository",
+                "dependency-python-missing",
+                "evidence-fail-plus-pass",
+                "evidence-missing-test-exit",
+                "goal-resume-same-objective",
+                "impact-shared-parser",
+                "root-cause-intermittent-timeout",
+                "root-cause-state-truncation",
+                "tier-architecture-migration",
+                "tier-new-workflow-behavior",
+            },
+        )
+
     def test_every_repo_fixture_exists(self):
         for path in sorted((ROOT / "eval" / "fixtures").glob("*.json")):
             fixture = load_fixture(path)
