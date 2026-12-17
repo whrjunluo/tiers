@@ -1,0 +1,19 @@
+{
+  "name": "tiers-v2",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -b && pnpm --filter @tiers/web build",
+    "build:web": "pnpm --filter @tiers/web build",
+    "typecheck": "tsc -b --noEmit && pnpm --filter @tiers/web typecheck",
+    "test": "vitest run",
+    "dev:server": "node --enable-source-maps apps/server/dist/cli.js serve",
+    "dev:web": "pnpm --filter @tiers/web dev"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "typescript": "^5.8.3",
+    "vitest": "^3.1.3"
+  }
+}
