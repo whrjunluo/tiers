@@ -68,6 +68,7 @@ done
 missing_builtin=0
 missing_builtin_names=""
 for skill in dev-workflow grill-me grilling external-agent; do
+  if [ "$skill" = dev-workflow ] && [ -f "$PLUGIN_ROOT/SKILL.md" ]; then continue; fi
   if [ ! -d "$PLUGIN_ROOT/skills/$skill" ]; then
     missing_builtin=1
     missing_builtin_names="${missing_builtin_names}${missing_builtin_names:+, }$skill"

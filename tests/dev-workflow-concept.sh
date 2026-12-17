@@ -54,8 +54,20 @@ grep -qF 'correction | friction | gap' "$LENSES" || \
   fail "Feedback signal must expose correction/friction/gap kinds"
 grep -qF 'Source session' "$LENSES" || \
   fail "Feedback signal must expose an optional source session pointer"
+grep -qF 'Decision Provenance' "$LENSES" || \
+  fail "Change and Feedback must define lightweight decision provenance"
+for provenance_field in 'Why:' 'Source:' 'Scope:'; do
+  grep -qF "$provenance_field" "$LENSES" || \
+    fail "Decision provenance must record $provenance_field"
+done
+grep -qF 'ASSUMPTION' "$LENSES" || \
+  fail "Unverifiable decisions must be marked as assumptions"
+grep -qF 'existing AGENTS.md' "$LENSES" || \
+  fail "Decision provenance must use the existing project AGENTS.md when available"
 grep -qF 'references/design-lenses.md' "$SKILL" || \
   fail "Router must link the private design-lenses reference"
+grep -qF '重要非显然判断' "$SKILL" || \
+  fail "Router must route important non-obvious decisions to provenance notes"
 
 [ -f "$LANGUAGE" ] || fail "private ubiquitous-language reference missing"
 grep -qF 'references/ubiquitous-language.md' "$SKILL" || \

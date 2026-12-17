@@ -10,7 +10,7 @@ DEV_WORKFLOW_STATE_LOCK_ROOT="$(mktemp -d)"
 export DEV_WORKFLOW_STATE_LOCK_ROOT
 trap 'rm -rf "$DEV_WORKFLOW_STATE_LOCK_ROOT"' EXIT
 echo "=== 全量测试 ==="
-for t in lib dev-workflow-concept learnings workflow-state codegraph-judge external-agent doctor hook init grilling install-codex install-cursor install-trae update managed-install; do
+for t in standalone-skill lib dev-workflow-concept learnings workflow-state codegraph-judge external-agent doctor hook init grilling install-codex install-cursor install-trae update managed-install; do
   echo "--- $t ---"
   bash "$HERE/$t.sh"
 done
@@ -52,7 +52,7 @@ echo "=== 个人/工作区路径扫描 ==="
 # 字符类用 [A-Za-z0-9._-]，避免误伤 awk 的 `!~/regex/` 写法。
 INC=(--include="*.sh" --include="*.md" --include="*.json" --include="*.py" --include="*.yml")
 # 只扫会发布的文件：排除 .git、tests（含示例路径）、docs（内部设计稿，已 gitignore 不发布）
-EXC=(--exclude-dir=.git --exclude-dir=tests --exclude-dir=docs)
+EXC=(--exclude-dir=.git --exclude-dir=tests --exclude-dir=docs --exclude-dir=node_modules --exclude-dir=.superpowers --exclude-dir=dist)
 abs=$(grep -rnE '/(Users|home)/[A-Za-z0-9._-]+/' "$HERE/.." "${INC[@]}" "${EXC[@]}" 2>/dev/null || true)
 tilde=$(grep -rnE '~/[A-Za-z0-9._-]' "$HERE/.." "${INC[@]}" "${EXC[@]}" 2>/dev/null | grep -vE '~/\.(claude|codex|cursor|trae-cn|traecli|agents|dev-workflow|local)' || true)
 leaks=$(printf '%s\n%s\n' "$abs" "$tilde" | grep -v '^$' || true)

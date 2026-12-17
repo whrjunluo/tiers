@@ -1054,6 +1054,77 @@ validate_completion(){
   [ -z "$errors" ] || die "完成门未通过: $errors"
 }
 
+check_state(){
+  if [ ! -f "$STATE" ]; then
+    echo "✓ 无续行状态（未初始化）：$STATE"
+    exit 0
+  fi
+  ph="$(yget phase)"; is_empty_value "$ph" || in_list "$ph" "$VALID_PHASES" || die "phase 非法: $ph"
+  lv="$(yget level)"; is_empty_value "$lv" || in_list "$lv" "$VALID_LEVELS" || die "level 非法: $lv"
+  env="$(yget context.environment)"; is_empty_value "$env" || in_list "$env" "$VALID_ENVIRONMENTS" || die "context.environment 非法: $env"
+  execution_mode="$(yget execution.mode)"; is_empty_value "$execution_mode" || in_list "$execution_mode" "single multi-agent goal" || die "execution.mode 非法: $execution_mode"
+  execution_profile="$(yget execution.profile)"; is_empty_value "$execution_profile" || in_list "$execution_profile" "$VALID_PROFILES" || die "execution.profile 非法: $execution_profile"
+  model_policy="$(yget execution.model_policy)"; ! is_empty_value "$model_policy" || die "execution.model_policy 不得为空"; in_list "$model_policy" "$VALID_MODEL_POLICIES" || die "execution.model_policy 非法: $model_policy"
+  model_override="$(yget execution.model_override)"; ! is_empty_value "$model_override" || die "execution.model_override 不得为空"; in_list "$model_override" "$VALID_MODEL_OVERRIDES" || die "execution.model_override 非法: $model_override"
+  continuation="$(yget execution.continuation)"; printf '%s\n' "$continuation" | grep -qE '^[0-9]+$' || die "execution.continuation 非法: $continuation"
+  for field in requirements.business requirements.fidelity requirements.external_review; do
+    value="$(yget "$field")"
+    is_empty_value "$value" || in_list "$value" "$VALID_BOOLEANS" || die "$field 非法: $value"
+  done
+  understanding_status="$(yget understanding.status)"
+  is_empty_value "$understanding_status" || in_list "$understanding_status" "$VALID_UNDERSTANDING_STATUSES" || die "understanding.status 非法: $understanding_status"
+  understanding_kind="$(yget understanding.kind)"
+  is_empty_value "$understanding_kind" || in_list "$understanding_kind" "$VALID_UNDERSTANDING_KINDS" || die "understanding.kind 非法: $understanding_kind"
+  confirmation_status="$(yget confirmation.status)"
+  is_empty_value "$confirmation_status" || in_list "$confirmation_status" "$VALID_CONFIRMATION_STATUSES" || die "confirmation.status 非法: $confirmation_status"
+  sp="$(yget artifacts.spec)"; is_empty_value "$sp" || [ -f "$REPO/$sp" ] || echo "⚠ spec 文件不存在: $sp" >&2
+  pp="$(yget artifacts.plan)"; is_empty_value "$pp" || [ -f "$REPO/$pp" ] || echo "⚠ plan 文件不存在: $pp" >&2
+  sealed_at="$(yget completion.completed_at)"
+  if [ "$ph" = done ] || ! is_empty_value "$sealed_at"; then validate_completion sealed; fi
+  if is_execution_phase "$ph"; then
+    errors=""
+    validate_understanding_gate
+    validate_confirmation_gate
+    validate_execution_choice_gate
+    [ -z "$errors" ] || die "执行硬门未通过: $errors"
+  fi
+  is_empty_value "$ph" && ph=""
+  echo "✓ check 通过（phase=${ph:-空}）"
+}
+
+summary_field(){
+  local value=""
+  if [ -f "$STATE" ]; then value="$(yget "$1")"; fi
+  if is_empty_value "$value"; then printf '未记录'; else printf '%s' "$value"; fi
+}
+
+check_summary(){
+  local message blocker next rc=0
+  message="$(check_state 2>&1)" || rc=$?
+  next="$(summary_field next)"
+  if [ "$rc" != 0 ]; then
+    blocker="$message"
+  elif [ ! -f "$STATE" ] || is_empty_value "$(yget task)"; then
+    blocker='无活动任务'; next='确认目标后 init / start'
+  elif [ "$(yget phase)" = done ]; then
+    blocker='已封存'; next='无活动步骤'
+  else
+    # Reuse the read-only gate; never call complete just to render a preview.
+    if blocker="$(validate_completion current 2>&1)"; then
+      blocker='完成门无阻塞（尚未封存）'
+      [ "$next" != 未记录 ] || next='可运行 complete'
+    elif [ "$next" = 未记录 ]; then
+      next='按上列门槛补齐证据，再检查；不要直接写 done'
+    fi
+  fi
+  printf '当前任务：%s（阶段：%s）\n阻塞（完成门）：%s\n下一步：%s\n' \
+    "$(summary_field task)" "$(summary_field phase)" "$blocker" "$next"
+  printf '责任：用户决定产品与授权；评审提供意见；执行者负责验证。具体负责人未记录。\n'
+  printf '证据（引用不等于通过）：用户验收未记录；评审：%s；验证：%s\n' \
+    "$(summary_field evidence.external_review)" "$(summary_field evidence.tests)"
+  return "$rc"
+}
+
 acquire_state_lock
 
 if [ -f "$STATE" ] && [ "${1:-}" != init ]; then
@@ -1388,40 +1459,6 @@ case "${1:-}" in
     write_field next ""
     echo "✓ 完成门通过（phase=done）" ;;
   check)
-    if [ ! -f "$STATE" ]; then
-      echo "✓ 无续行状态（未初始化）：$STATE"
-      exit 0
-    fi
-    ph="$(yget phase)"; is_empty_value "$ph" || in_list "$ph" "$VALID_PHASES" || die "phase 非法: $ph"
-    lv="$(yget level)"; is_empty_value "$lv" || in_list "$lv" "$VALID_LEVELS" || die "level 非法: $lv"
-    env="$(yget context.environment)"; is_empty_value "$env" || in_list "$env" "$VALID_ENVIRONMENTS" || die "context.environment 非法: $env"
-    execution_mode="$(yget execution.mode)"; is_empty_value "$execution_mode" || in_list "$execution_mode" "single multi-agent goal" || die "execution.mode 非法: $execution_mode"
-    execution_profile="$(yget execution.profile)"; is_empty_value "$execution_profile" || in_list "$execution_profile" "$VALID_PROFILES" || die "execution.profile 非法: $execution_profile"
-    model_policy="$(yget execution.model_policy)"; ! is_empty_value "$model_policy" || die "execution.model_policy 不得为空"; in_list "$model_policy" "$VALID_MODEL_POLICIES" || die "execution.model_policy 非法: $model_policy"
-    model_override="$(yget execution.model_override)"; ! is_empty_value "$model_override" || die "execution.model_override 不得为空"; in_list "$model_override" "$VALID_MODEL_OVERRIDES" || die "execution.model_override 非法: $model_override"
-    continuation="$(yget execution.continuation)"; printf '%s\n' "$continuation" | grep -qE '^[0-9]+$' || die "execution.continuation 非法: $continuation"
-    for field in requirements.business requirements.fidelity requirements.external_review; do
-      value="$(yget "$field")"
-      is_empty_value "$value" || in_list "$value" "$VALID_BOOLEANS" || die "$field 非法: $value"
-    done
-    understanding_status="$(yget understanding.status)"
-    is_empty_value "$understanding_status" || in_list "$understanding_status" "$VALID_UNDERSTANDING_STATUSES" || die "understanding.status 非法: $understanding_status"
-    understanding_kind="$(yget understanding.kind)"
-    is_empty_value "$understanding_kind" || in_list "$understanding_kind" "$VALID_UNDERSTANDING_KINDS" || die "understanding.kind 非法: $understanding_kind"
-    confirmation_status="$(yget confirmation.status)"
-    is_empty_value "$confirmation_status" || in_list "$confirmation_status" "$VALID_CONFIRMATION_STATUSES" || die "confirmation.status 非法: $confirmation_status"
-    sp="$(yget artifacts.spec)"; is_empty_value "$sp" || [ -f "$REPO/$sp" ] || echo "⚠ spec 文件不存在: $sp" >&2
-    pp="$(yget artifacts.plan)"; is_empty_value "$pp" || [ -f "$REPO/$pp" ] || echo "⚠ plan 文件不存在: $pp" >&2
-    sealed_at="$(yget completion.completed_at)"
-    if [ "$ph" = done ] || ! is_empty_value "$sealed_at"; then validate_completion sealed; fi
-    if is_execution_phase "$ph"; then
-      errors=""
-      validate_understanding_gate
-      validate_confirmation_gate
-      validate_execution_choice_gate
-      [ -z "$errors" ] || die "执行硬门未通过: $errors"
-    fi
-    is_empty_value "$ph" && ph=""
-    echo "✓ check 通过（phase=${ph:-空}）" ;;
+    if [ "${2:-}" = --summary ]; then check_summary; else check_state; fi ;;
   *) echo "用法: workflow-state.sh [--repo R] {init|start <task> <level>|suspend <key>|resume <key>|goal <objective>|continue-goal <objective>|choose-execution <single|multi-agent|reset> [reason]|understand <evidence>|confirm <json>|get <field>|set <field> <value>|check|complete}" >&2; exit 2 ;;
 esac

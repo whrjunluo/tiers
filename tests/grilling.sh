@@ -11,10 +11,11 @@ GRILLING="$HERE/skills/grilling/SKILL.md"
 grep -q '^disable-model-invocation: true$' "$GRILL_ME" || { echo "FAIL: grill-me must remain explicit-only"; exit 1; }
 grep -q 'Run a `/grilling` session\.' "$GRILL_ME" || { echo "FAIL: grill-me must delegate to grilling"; exit 1; }
 grep -q '^name: grilling$' "$GRILLING" || { echo "FAIL: grilling frontmatter name missing"; exit 1; }
-grep -q 'Ask the questions one at a time, waiting for feedback' "$GRILLING" || { echo "FAIL: grilling must wait after one question"; exit 1; }
-grep -q 'If a \*fact\* can be found by exploring the environment' "$GRILLING" || { echo "FAIL: grilling must discover facts instead of asking"; exit 1; }
-grep -q 'The \*decisions\*, though, are mine' "$GRILLING" || { echo "FAIL: grilling must leave decisions to the user"; exit 1; }
-grep -q 'Do not act on it until I confirm' "$GRILLING" || { echo "FAIL: grilling must not implement before confirmation"; exit 1; }
+grep -q 'Map this as a \*\*design tree\*\*' "$GRILLING" || { echo "FAIL: grilling must map decisions as a design tree"; exit 1; }
+grep -q 'Ask the whole frontier in one round' "$GRILLING" || { echo "FAIL: grilling must ask the settled frontier per round"; exit 1; }
+grep -q 'dispatch a sub-agent to find it' "$GRILLING" || { echo "FAIL: grilling must delegate environment fact finding"; exit 1; }
+grep -q 'The _decisions_ are the user' "$GRILLING" || { echo "FAIL: grilling must leave decisions to the user"; exit 1; }
+grep -q 'Do not act on it until the user confirms' "$GRILLING" || { echo "FAIL: grilling must not implement before confirmation"; exit 1; }
 grep -q 'skills/productivity/grilling' "$HERE/LICENSES/grill-me-MIT.txt" || { echo "FAIL: vendored license must cover grilling"; exit 1; }
 
 python3 - "$GRILL_ME" "$GRILLING" <<'PY'
@@ -37,13 +38,23 @@ name: grilling
 description: Grill the user relentlessly about a plan, decision, or idea. Use when the user wants to stress-test their thinking, or uses any 'grill' trigger phrases.
 ---
 
-Interview me relentlessly about every aspect of this until we reach a shared understanding. Walk down each branch of the decision tree, resolving dependencies between decisions one-by-one. For each question, provide your recommended answer.
+Interview the user relentlessly until you reach a shared understanding. Map this as a **design tree**: every decision branches into the decisions that hang off it.
 
-Ask the questions one at a time, waiting for feedback on each question before continuing. Asking multiple questions at once is bewildering.
+Work the tree in **rounds**. The **frontier** is every decision whose prerequisites are already settled — the questions you can ask _now_ without guessing at answers you haven't heard yet. Ask the whole frontier in one round: number each question and give your recommended answer. Then wait for the user's answers before the next round.
 
-If a *fact* can be found by exploring the environment (filesystem, tools, etc.), look it up rather than asking me. The *decisions*, though, are mine — put each one to me and wait for my answer.
+Each question should be formatted like so:
 
-Do not act on it until I confirm we have reached a shared understanding.
+```
+❓ **Q1** - **<question title>**: <question body, might be multiple paragraphs, including multiple choices>
+
+➡️ <your recommended answer>
+```
+
+Each round the user answers reshapes the tree — settled decisions push the frontier outward and unblock questions that depended on them. Recompute the frontier and ask the next round. A question whose answer depends on another question still open in this round belongs to a _later_ round, not this one.
+
+Finding _facts_ is your job, never the user's. When a frontier question needs a fact from the environment (filesystem, tools, etc.), dispatch a sub-agent to find it — don't ask the user for anything you could look up yourself. Don't block on it: a running exploration is an unsettled prerequisite, so only the questions downstream of it wait for the sub-agent to report — ask the rest of the frontier now. The _decisions_ are the user's — put each to them and wait.
+
+The session is done when the frontier is empty: every branch of the design tree visited, nothing left silently assumed. Do not act on it until the user confirms you have reached a shared understanding.
 """,
 }
 

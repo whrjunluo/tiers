@@ -65,6 +65,27 @@ concurrency/retry implications, let the owner choose the root-cause hypothesis
 and boundary, then write the regression test and fix and rerun the reproduction.
 Do not treat a try/catch, null guard, or fallback as diagnosis.
 
+**Decision Provenance (lightweight):** For an important non-obvious judgment
+that can change behavior or a test contract—especially a state transition,
+retry, fallback, catch, compatibility branch, public surface, or test-contract
+change—write a short note in the changed code or the project's existing AGENTS.md:
+
+```text
+Why: <what decision was made and why>
+Source: <user decision, project authority, API contract, or observed fact>
+Scope: <current Slice and explicit non-goal>
+```
+
+The `Source` must be verifiable. A `codex://threads/...` link is only a trace
+pointer; it does not replace the decision or evidence. Do not annotate trivial
+branches, create a new ledger, or copy transcripts/glossaries into AGENTS.md.
+If no verifiable source exists, mark the judgment `ASSUMPTION`, report it, and
+stop dependent implementation until the conceptual owner decides. Comments
+explain rationale but never override user authority, project language, behavior
+evidence, or the original failure. Add this convention to an existing project
+AGENTS.md only as a short rule/link when needed; it is not a ritual for every
+task.
+
 **Failure-Preserving Debugging:** Load this section only when a task has a
 test/runtime failure, or proposes a catch, fallback, retry, or error message
 without an observable cause. Before changing behavior, preserve the first

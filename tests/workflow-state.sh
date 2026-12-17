@@ -1404,7 +1404,11 @@ setf "$FIDELITY" evidence.fidelity "$(evidence "$FIDELITY" fidelity.txt 'result:
 bash "$WS" --repo "$FIDELITY" complete >/dev/null
 [ "$(getf "$FIDELITY" phase)" = "done" ] || fail "fidelity complete 应进入 done"
 
-SKILL="$HERE/skills/dev-workflow/SKILL.md"
+# Check the public router and its explicitly linked, on-demand policy as one contract.
+ENTRY="$HERE/skills/dev-workflow/SKILL.md"
+grep -qF '](references/workflow-policy.md)' "$ENTRY" || fail "Router must link workflow policy"
+SKILL="$ROOT/skill-contract.md"
+cat "$ENTRY" "$HERE/skills/dev-workflow/references/workflow-policy.md" > "$SKILL"
 grep -q 'workflow-state.sh.*complete' "$SKILL" || fail "dev-workflow 应要求 complete 完成门"
 grep -q 'start <task> <level>' "$SKILL" || fail "dev-workflow 应说明 sealed 后的新任务入口"
 grep -q 'requirements_sha256' "$SKILL" || fail "dev-workflow 应说明 requirements seal"

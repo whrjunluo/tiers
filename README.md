@@ -295,6 +295,16 @@ python3 <plugin-root>/scripts/external_agent.py \
 
 新 capability 或模型不能靠自身声明升级：先冻结评估，再经过 shadow、canary 和带回滚证据的能力档案验证后才推广。用户的显式模型选择始终优先；路由不会放宽验证、权限或完成证据要求。
 
+## 独立 Skill 包（不需要安装插件）
+
+在源码根运行 `python3 scripts/build-skill.py`，生成 `dist/dev-workflow.zip`。解压到专用安装目录，读取根 `SKILL.md`；不需要源 checkout、WorkBuddy、MCP 或后台服务。运行环境需要 Bash、Git、Python 3 和常用 Unix 工具。不要把安装根当作项目根。
+
+```sh
+DEV_WORKFLOW_PLUGIN_ROOT="$ROOT" bash "$ROOT/scripts/workflow-state.sh" --repo "$PROJECT" check --summary
+```
+
+`ROOT` 与 `PROJECT` 分别是安装目录和目标项目的绝对路径。摘要中的证据是引用，不是用户验收；普通 `check` 的输出和退出码保持兼容。隔离包回归入口为 `bash tests/standalone-skill.sh`。
+
 ## 脚本路径
 
 所有脚本在仓库根目录的 `scripts/` 下（不在 `skills/dev-workflow/` 下）。以仓库根为 `<plugin-root>`：
