@@ -4,9 +4,12 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  commitAndPushRepo,
   createCheckpoint,
+  createSliceWorktree,
   deleteCheckpointRefs,
   diffRefs,
+  getGitStatusSummary,
   getWorkingTreeSha,
   listCheckpointRefs,
   resolveCanonicalRepoRoot,
@@ -156,5 +159,57 @@ describe("@tiers/git-checkpoint", () => {
     expect(deleted).toBe(2);
     expect(await listCheckpointRefs(repo, "slice-rb")).toHaveLength(0);
     expect(await resolveCanonicalRepoRoot(repo)).toBe(repo);
+  });
+
+  it("creates isolated worktrees, summarizes git status, and commits/pushes cleanly", async () => {
+    const bareRemote = fs.mkdtempSync(
+      path.join(os.tmpdir(), "tiers-git-remote-"),
+    );
+    tempDirs.push(bareRemote);
+    execFileSync("git", ["init", "--bare", "-q", bareRemote]);
+
+    const repo = makeTempRepo(true);
+    execFileSync("git", ["-C", repo, "remote", "add", "origin", bareRemote]);
+
+    const wt = await createSliceWorktree(repo, {
+      slug: "Feature Auth Flow!",
+    });
+    expect(wt.branch).toBe("tiers/feature-auth-flow");
+    expect(wt.worktreePath).toContain(".worktrees");
+    expect(fs.existsSync(path.join(wt.worktreePath, "README.md"))).toBe(true);
+
+    // Editing inside the worktree does not dirty the main repository working tree
+    fs.writeFileSync(
+      path.join(wt.worktreePath, "auth.ts"),
+      "export const ok = true;\n",
+      "utf8",
+    );
+    const mainStatus = await getGitStatusSummary(repo);
+    expect(mainStatus.clean).toBe(true);
+    expect(mainStatus.isWorktree).toBe(false);
+
+    const wtStatus = await getGitStatusSummary(wt.worktreePath);
+    expect(wtStatus.clean).toBe(false);
+    expect(wtStatus.changedCount).toBe(1);
+    expect(wtStatus.branch).toBe("tiers/feature-auth-flow");
+    expect(wtStatus.isWorktree).toBe(true);
+
+    const committed = await commitAndPushRepo(wt.worktreePath, {
+      message: "feat: add auth helper",
+      push: true,
+    });
+    expect(committed.pushed).toBe(true);
+    expect(committed.branch).toBe("tiers/feature-auth-flow");
+    expect(committed.commitSha).toMatch(/^[0-9a-f]{40}$/);
+
+    const wtAfter = await getGitStatusSummary(wt.worktreePath);
+    expect(wtAfter.clean).toBe(true);
+
+    const remoteBranch = execFileSync(
+      "git",
+      ["--git-dir", bareRemote, "rev-parse", "--verify", "refs/heads/tiers/feature-auth-flow"],
+      { encoding: "utf8" },
+    ).trim();
+    expect(remoteBranch).toBe(committed.commitSha);
   });
 });

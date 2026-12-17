@@ -4,11 +4,13 @@ import type {
   ProviderInfo,
   SliceDetail,
   VerificationKind,
+  VerificationPreset,
 } from "@tiers/contracts";
 
 interface RightPaneProps {
   detail: SliceDetail | null;
   providers: ProviderInfo[];
+  presets: VerificationPreset[];
   liveVerifyLog: string;
   onRunVerification: (kind: VerificationKind, command: string) => Promise<void>;
   onRequestReview: (input: {
@@ -22,6 +24,7 @@ interface RightPaneProps {
     disposition: Exclude<FindingDisposition, "open">,
     note?: string,
   ) => Promise<void>;
+  onAssignFindingFix: (agent: string, findingId: string, prompt: string) => Promise<void>;
   onCopyFixPrompt: (text: string) => void;
   busyAction: string | null;
 }
@@ -29,11 +32,13 @@ interface RightPaneProps {
 export function RightPane({
   detail,
   providers,
+  presets,
   liveVerifyLog,
   onRunVerification,
   onRequestReview,
   onCancelReview,
   onAdjudicateFinding,
+  onAssignFindingFix,
   onCopyFixPrompt,
   busyAction,
 }: RightPaneProps) {
@@ -42,6 +47,11 @@ export function RightPane({
   const [expandedLogs, setExpandedLogs] = useState<Record<string, boolean>>({});
 
   const installedProviders = providers.filter((p) => p.installed);
+  const defaultFixAgent =
+    installedProviders.find((p) => p.health.status === "healthy")?.agent ??
+    installedProviders[0]?.agent ??
+    "codex";
+  const [fixAgent, setFixAgent] = useState<string>(defaultFixAgent);
   const [selectedAgents, setSelectedAgents] = useState<string[]>([]);
   const [reviewProfile, setReviewProfile] = useState<"standard" | "quick">(
     "standard",
@@ -107,6 +117,27 @@ export function RightPane({
             server-observed
           </span>
         </h3>
+
+        {!isImmutable && presets.length > 0 && (
+          <div className="reviewer-chips" style={{ marginBottom: 8 }}>
+            {presets.map((preset) => (
+              <button
+                key={preset.command}
+                type="button"
+                className="btn btn-sm"
+                title={`Run: ${preset.command}`}
+                disabled={busyAction !== null}
+                onClick={() => {
+                  setVerifyKind(preset.kind);
+                  setVerifyCmd(preset.command);
+                  void onRunVerification(preset.kind, preset.command);
+                }}
+              >
+                ▶ {preset.label}
+              </button>
+            ))}
+          </div>
+        )}
 
         {!isImmutable && (
           <form
@@ -372,13 +403,54 @@ export function RightPane({
           </div>
         )}
 
+        <div className="row-top" style={{ marginBottom: 6 }}>
+          <span className="muted" style={{ fontSize: 11 }}>
+            Findings ({findings.length})
+          </span>
+          {!isImmutable && installedProviders.length > 0 && (
+            <label style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 11 }}>
+              <span className="muted">自动修复派给</span>
+              <select
+                className="select input-inline"
+                value={
+                  installedProviders.some((p) => p.agent === fixAgent)
+                    ? fixAgent
+                    : defaultFixAgent
+                }
+                onChange={(e) => setFixAgent(e.target.value)}
+              >
+                {installedProviders.map((p) => (
+                  <option key={p.agent} value={p.agent}>
+                    {p.agent}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+        </div>
+
         <div className="list-stack">
           {findings.length === 0 ? (
             <div className="muted" style={{ fontSize: 12 }}>
               暂无待裁决 Finding。
             </div>
           ) : (
-            findings.map((f) => (
+            findings.map((f) => {
+              const fixPrompt = [
+                `Fix finding [${f.severity}] ${f.title}`,
+                `Location: ${f.filePath}${f.lineRange ? `:${f.lineRange[0]}-${f.lineRange[1]}` : ""}`,
+                `Rationale: ${f.rationale}`,
+                f.suggestedFix ? `Suggested fix: ${f.suggestedFix}` : "",
+              ]
+                .filter(Boolean)
+                .join("\n");
+              const chosenFixAgent = installedProviders.some(
+                (p) => p.agent === fixAgent,
+              )
+                ? fixAgent
+                : defaultFixAgent;
+
+              return (
               <div key={f.id} className="row-item">
                 <div className="row-top">
                   <strong style={{ fontSize: 12 }}>
@@ -406,24 +478,28 @@ export function RightPane({
                 )}
                 {!isImmutable && (
                   <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 2 }}>
+                    {installedProviders.length > 0 && (
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-primary"
+                        disabled={busyAction !== null}
+                        onClick={() =>
+                          void onAssignFindingFix(chosenFixAgent, f.id, fixPrompt)
+                        }
+                      >
+                        派 {chosenFixAgent} 自动修复
+                      </button>
+                    )}
                     <button
                       type="button"
-                      className="btn btn-sm btn-primary"
+                      className="btn btn-sm"
                       disabled={busyAction !== null}
                       onClick={async () => {
                         await onAdjudicateFinding(f.id, "accepted_fix");
-                        const fixPrompt = [
-                          `Fix finding [${f.severity}] ${f.title}`,
-                          `Location: ${f.filePath}${f.lineRange ? `:${f.lineRange[0]}-${f.lineRange[1]}` : ""}`,
-                          `Rationale: ${f.rationale}`,
-                          f.suggestedFix ? `Suggested fix: ${f.suggestedFix}` : "",
-                        ]
-                          .filter(Boolean)
-                          .join("\n");
                         onCopyFixPrompt(fixPrompt);
                       }}
                     >
-                      采纳并复制修复指令
+                      采纳并复制
                     </button>
                     <button
                       type="button"
@@ -446,7 +522,8 @@ export function RightPane({
                   </div>
                 )}
               </div>
-            ))
+              );
+            })
           )}
         </div>
       </section>

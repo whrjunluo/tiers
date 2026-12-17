@@ -1,4 +1,7 @@
 import { spawn } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import type { VerificationKind, VerificationPreset } from "@tiers/contracts";
 
 const MAX_LOG_BYTES = 32 * 1024;
 const DEFAULT_TIMEOUT_MS = 120_000;
@@ -111,4 +114,109 @@ export async function runVerificationCommand(
       });
     });
   });
+}
+
+function readPackageScripts(
+  pkgPath: string,
+): Record<string, string> {
+  try {
+    if (!fs.existsSync(pkgPath)) return {};
+    const parsed = JSON.parse(fs.readFileSync(pkgPath, "utf8")) as {
+      scripts?: Record<string, unknown>;
+    };
+    const out: Record<string, string> = {};
+    for (const [k, v] of Object.entries(parsed.scripts ?? {})) {
+      if (typeof v === "string" && v.trim()) {
+        out[k] = v.trim();
+      }
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function inferNodeRunner(dir: string): "pnpm" | "yarn" | "npm" {
+  if (fs.existsSync(path.join(dir, "pnpm-lock.yaml"))) return "pnpm";
+  if (fs.existsSync(path.join(dir, "yarn.lock"))) return "yarn";
+  return "npm";
+}
+
+function scriptCommand(
+  runner: "pnpm" | "yarn" | "npm",
+  scriptName: string,
+  subDir?: string,
+): string {
+  if (subDir) {
+    if (runner === "pnpm") return `pnpm -C ${subDir} ${scriptName}`;
+    if (runner === "yarn") return `yarn --cwd ${subDir} ${scriptName}`;
+    return `npm --prefix ${subDir} run ${scriptName}`;
+  }
+  if (runner === "npm") return `npm run ${scriptName}`;
+  return `${runner} ${scriptName}`;
+}
+
+export function detectVerificationPresets(
+  repoRoot: string,
+): VerificationPreset[] {
+  const presets: VerificationPreset[] = [];
+  const seen = new Set<string>();
+  const add = (kind: VerificationKind, label: string, command: string) => {
+    if (seen.has(command) || presets.length >= 8) return;
+    seen.add(command);
+    presets.push({ kind, label, command });
+  };
+
+  const scriptMappings: Array<[string, VerificationKind]> = [
+    ["test", "test"],
+    ["typecheck", "typecheck"],
+    ["check", "typecheck"],
+    ["lint", "lint"],
+    ["build", "build"],
+  ];
+
+  const rootScripts = readPackageScripts(path.join(repoRoot, "package.json"));
+  const rootRunner = inferNodeRunner(repoRoot);
+  for (const [name, kind] of scriptMappings) {
+    if (rootScripts[name]) {
+      add(kind, name, scriptCommand(rootRunner, name));
+    }
+  }
+
+  const v2Scripts = readPackageScripts(path.join(repoRoot, "v2", "package.json"));
+  const v2Runner = fs.existsSync(path.join(repoRoot, "v2", "pnpm-lock.yaml"))
+    ? "pnpm"
+    : rootRunner;
+  for (const [name, kind] of scriptMappings) {
+    if (v2Scripts[name]) {
+      add(kind, `v2:${name}`, scriptCommand(v2Runner, name, "v2"));
+    }
+  }
+
+  if (fs.existsSync(path.join(repoRoot, "tests", "all.sh"))) {
+    add("test", "tests/all.sh", "bash tests/all.sh");
+  } else if (fs.existsSync(path.join(repoRoot, "pyproject.toml")) || fs.existsSync(path.join(repoRoot, "pytest.ini"))) {
+    add("test", "pytest", "pytest");
+  }
+
+  if (fs.existsSync(path.join(repoRoot, "Cargo.toml"))) {
+    add("test", "cargo test", "cargo test");
+  }
+  if (fs.existsSync(path.join(repoRoot, "go.mod"))) {
+    add("test", "go test", "go test ./...");
+  }
+
+  const makefilePath = path.join(repoRoot, "Makefile");
+  if (fs.existsSync(makefilePath)) {
+    try {
+      const mk = fs.readFileSync(makefilePath, "utf8");
+      if (/^test\s*:/m.test(mk)) add("test", "make test", "make test");
+      if (/^lint\s*:/m.test(mk)) add("lint", "make lint", "make lint");
+      if (/^build\s*:/m.test(mk)) add("build", "make build", "make build");
+    } catch {
+      // Ignore unreadable Makefile
+    }
+  }
+
+  return presets;
 }

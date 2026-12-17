@@ -267,3 +267,60 @@ export const ProviderInfoSchema = z.object({
   health: ProviderHealthRecordSchema,
 });
 export type ProviderInfo = z.infer<typeof ProviderInfoSchema>;
+
+export const AgentTurnRoleSchema = z.enum([
+  "plan",
+  "implement",
+  "review",
+  "fix",
+  "custom",
+]);
+export type AgentTurnRole = z.infer<typeof AgentTurnRoleSchema>;
+
+export const AgentTurnModeSchema = z.enum(["review", "delegate"]);
+export type AgentTurnMode = z.infer<typeof AgentTurnModeSchema>;
+
+export const AgentTurnStatusSchema = z.enum([
+  "running",
+  "completed",
+  "failed",
+  "cancelled",
+]);
+export type AgentTurnStatus = z.infer<typeof AgentTurnStatusSchema>;
+
+export const AgentTurnRecordSchema = z.object({
+  id: z.string().min(1),
+  sliceId: z.string().min(1),
+  agent: z.string().min(1),
+  family: z.string().min(1),
+  role: AgentTurnRoleSchema,
+  mode: AgentTurnModeSchema,
+  prompt: z.string().min(1),
+  status: AgentTurnStatusSchema,
+  providerSessionId: z.string().nullable(),
+  response: z.string(),
+  errorCategory: ErrorCategorySchema.nullable(),
+  errorDetail: z.string().nullable(),
+  durationMs: z.number().nonnegative(),
+  checkpointId: z.string().nullable(),
+  createdAt: z.string().min(1),
+  finishedAt: z.string().nullable(),
+});
+export type AgentTurnRecord = z.infer<typeof AgentTurnRecordSchema>;
+
+export const VerificationPresetSchema = z.object({
+  kind: VerificationKindSchema,
+  label: z.string().min(1),
+  command: z.string().min(1),
+});
+export type VerificationPreset = z.infer<typeof VerificationPresetSchema>;
+
+export const GitStatusResponseSchema = z.object({
+  branch: z.string().min(1),
+  clean: z.boolean(),
+  changedCount: z.number().int().nonnegative(),
+  ahead: z.number().int().nonnegative(),
+  behind: z.number().int().nonnegative(),
+  isWorktree: z.boolean(),
+});
+export type GitStatusResponse = z.infer<typeof GitStatusResponseSchema>;

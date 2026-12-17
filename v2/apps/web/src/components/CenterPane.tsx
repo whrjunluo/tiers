@@ -1,11 +1,16 @@
 import { useState } from "react";
 import type {
+  AgentTurnRecord,
+  AgentTurnRole,
   CheckpointRecord,
   DiffResponse,
+  GitStatusResponse,
+  ProviderInfo,
   RiskProfile,
   SliceDetail,
 } from "@tiers/contracts";
 import { DiffViewer } from "./DiffViewer.js";
+import { ThreadPane } from "./ThreadPane.js";
 
 export type CenterTab = "diff" | "checkpoints" | "decisions" | "thread";
 
@@ -15,6 +20,8 @@ interface CenterPaneProps {
   diffLoading: boolean;
   fromRef: string;
   toRef: string;
+  activeTab: CenterTab;
+  onChangeTab: (tab: CenterTab) => void;
   onChangeDiffRange: (from: string, to: string) => void;
   onCreateCheckpoint: (label: string) => Promise<void>;
   onChangeRiskProfile: (riskProfile: RiskProfile) => Promise<void>;
@@ -26,6 +33,22 @@ interface CenterPaneProps {
   ) => Promise<void>;
   onUserVerify: () => Promise<void>;
   onCompleteSlice: () => Promise<void>;
+  turns: AgentTurnRecord[];
+  providers: ProviderInfo[];
+  liveThreadStreams: Record<string, string>;
+  draftThreadPrompt: string;
+  onDraftThreadPromptChange: (next: string) => void;
+  onRunTurns: (input: {
+    agents: string[];
+    role: AgentTurnRole;
+    prompt: string;
+    includeContext: boolean;
+    resumeSession: boolean;
+    autoCheckpoint: boolean;
+  }) => Promise<void>;
+  onCancelTurn: (turnId: string) => Promise<void>;
+  gitStatus: GitStatusResponse | null;
+  onOpenCommitDialog: () => void;
   busyAction: string | null;
 }
 
@@ -35,6 +58,8 @@ export function CenterPane({
   diffLoading,
   fromRef,
   toRef,
+  activeTab,
+  onChangeTab,
   onChangeDiffRange,
   onCreateCheckpoint,
   onChangeRiskProfile,
@@ -42,9 +67,17 @@ export function CenterPane({
   onResolveDecision,
   onUserVerify,
   onCompleteSlice,
+  turns,
+  providers,
+  liveThreadStreams,
+  draftThreadPrompt,
+  onDraftThreadPromptChange,
+  onRunTurns,
+  onCancelTurn,
+  gitStatus,
+  onOpenCommitDialog,
   busyAction,
 }: CenterPaneProps) {
-  const [tab, setTab] = useState<CenterTab>("diff");
   const [cpLabel, setCpLabel] = useState("");
   const [decisionNotes, setDecisionNotes] = useState<Record<string, string>>({});
   const [selectedOptions, setSelectedOptions] = useState<Record<string, string>>({});
@@ -82,7 +115,8 @@ export function CenterPane({
             <p className="slice-goal">
               {slice.goal}{" "}
               <span className="mono muted">
-                ({detail.project.name} · {slice.branch} · {slice.status})
+                ({detail.project.name} · {gitStatus?.branch ?? slice.branch}
+                {gitStatus?.isWorktree ? " · worktree" : ""} · {slice.status})
               </span>
             </p>
             {slice.nonGoals.length > 0 && (
@@ -125,6 +159,19 @@ export function CenterPane({
 
             <button
               type="button"
+              className="btn"
+              disabled={busyAction !== null}
+              onClick={onOpenCommitDialog}
+              title="Commit & Push workspace changes"
+            >
+              Commit / Push
+              {gitStatus && !gitStatus.clean ? (
+                <span className="status-warn num"> ({gitStatus.changedCount})</span>
+              ) : null}
+            </button>
+
+            <button
+              type="button"
               className="btn btn-primary"
               disabled={!canComplete || busyAction !== null}
               onClick={() => void onCompleteSlice()}
@@ -157,37 +204,37 @@ export function CenterPane({
       <nav className="tabs" aria-label="Slice views">
         <button
           type="button"
-          className={`tab-btn${tab === "diff" ? " active" : ""}`}
-          onClick={() => setTab("diff")}
+          className={`tab-btn${activeTab === "diff" ? " active" : ""}`}
+          onClick={() => onChangeTab("diff")}
         >
           Diff
         </button>
         <button
           type="button"
-          className={`tab-btn${tab === "checkpoints" ? " active" : ""}`}
-          onClick={() => setTab("checkpoints")}
+          className={`tab-btn${activeTab === "thread" ? " active" : ""}`}
+          onClick={() => onChangeTab("thread")}
+        >
+          Thread (<span className="num">{turns.length}</span>)
+        </button>
+        <button
+          type="button"
+          className={`tab-btn${activeTab === "checkpoints" ? " active" : ""}`}
+          onClick={() => onChangeTab("checkpoints")}
         >
           Checkpoints (<span className="num">{checkpoints.length}</span>)
         </button>
         <button
           type="button"
-          className={`tab-btn${tab === "decisions" ? " active" : ""}`}
-          onClick={() => setTab("decisions")}
+          className={`tab-btn${activeTab === "decisions" ? " active" : ""}`}
+          onClick={() => onChangeTab("decisions")}
         >
           Decisions (
           <span className="num">{pendingDecisions.length}</span>)
         </button>
-        <button
-          type="button"
-          className={`tab-btn${tab === "thread" ? " active" : ""}`}
-          onClick={() => setTab("thread")}
-        >
-          Thread
-        </button>
       </nav>
 
       <div className="center-body scroller">
-        {tab === "diff" && (
+        {activeTab === "diff" && (
           <div>
             <div className="toolbar">
               <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12 }}>
@@ -245,11 +292,22 @@ export function CenterPane({
               )}
             </div>
 
-            <DiffViewer diff={diff} loading={diffLoading} />
+            <DiffViewer
+              diff={diff}
+              loading={diffLoading}
+              onSendCommentsToThread={
+                !isImmutable
+                  ? (promptText) => {
+                      onDraftThreadPromptChange(promptText);
+                      onChangeTab("thread");
+                    }
+                  : undefined
+              }
+            />
           </div>
         )}
 
-        {tab === "checkpoints" && (
+        {activeTab === "checkpoints" && (
           <div className="list-stack">
             {checkpoints.length === 0 ? (
               <div className="empty-state">尚无 Checkpoint 快照。</div>
@@ -270,7 +328,7 @@ export function CenterPane({
                         className="btn btn-sm"
                         onClick={() => {
                           onChangeDiffRange(cp.gitRef, "WORKING_TREE");
-                          setTab("diff");
+                          onChangeTab("diff");
                         }}
                       >
                         对比工作区
@@ -299,7 +357,7 @@ export function CenterPane({
           </div>
         )}
 
-        {tab === "decisions" && (
+        {activeTab === "decisions" && (
           <div className="list-stack">
             {decisions.length === 0 ? (
               <div className="empty-state">当前没有阻塞决策记录。</div>
@@ -396,15 +454,25 @@ export function CenterPane({
           </div>
         )}
 
-        {tab === "thread" && (
-          <div className="row-item">
-            <h3 style={{ margin: 0, fontSize: 14 }}>
-              Phase 5 扩展槽位：UI 原生 Agent Thread & Worktree
-            </h3>
-            <p className="muted" style={{ margin: 0 }}>
-              当前版本采用「原生工具 + 伴侣 Workbench」架构（路线 C）：请在 Claude Code、Codex、Cursor 或 Antigravity 中继续编码，通过 MCP 工具同步状态。未来启用 Phase 5 时，此标签页将直接承载交互式主 Agent 对话流与并发 Worktree 调度。
-            </p>
-          </div>
+        {activeTab === "thread" && (
+          <ThreadPane
+            turns={turns}
+            providers={providers}
+            liveStreams={liveThreadStreams}
+            draftPrompt={draftThreadPrompt}
+            onDraftPromptChange={onDraftThreadPromptChange}
+            onRunTurns={onRunTurns}
+            onCancelTurn={onCancelTurn}
+            onInspectCheckpointDiff={(cpId) => {
+              const idx = checkpoints.findIndex((c) => c.id === cpId);
+              if (idx === -1) return;
+              const targetCp = checkpoints[idx]!;
+              const prevRef = idx > 0 ? checkpoints[idx - 1]!.gitRef : "HEAD";
+              onChangeDiffRange(prevRef, targetCp.gitRef);
+              onChangeTab("diff");
+            }}
+            busyAction={busyAction}
+          />
         )}
       </div>
     </main>

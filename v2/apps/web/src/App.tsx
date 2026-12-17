@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
+  AgentTurnRecord,
+  AgentTurnRole,
   CheckpointRecord,
   DiffResponse,
   FindingDisposition,
+  GitStatusResponse,
   LearningRecord,
   ProjectRecord,
   ProviderInfo,
@@ -10,14 +13,16 @@ import type {
   SliceDetail,
   SliceRecord,
   VerificationKind,
+  VerificationPreset,
 } from "@tiers/contracts";
 import {
   TiersApiClient,
   TiersWsConnection,
   type WsConnectionState,
 } from "./api/client.js";
-import { CenterPane } from "./components/CenterPane.js";
+import { CenterPane, type CenterTab } from "./components/CenterPane.js";
 import {
+  CommitPushDialog,
   LearningsDialog,
   NewSliceDialog,
   ProviderDetailDialog,
@@ -65,12 +70,20 @@ export function App() {
   const [learnings, setLearnings] = useState<LearningRecord[]>([]);
 
   const [selectedSliceId, setSelectedSliceId] = useState<string | null>(null);
+  const [centerTab, setCenterTab] = useState<CenterTab>("diff");
   const [detail, setDetail] = useState<SliceDetail | null>(null);
+  const [turns, setTurns] = useState<AgentTurnRecord[]>([]);
+  const [presets, setPresets] = useState<VerificationPreset[]>([]);
+  const [gitStatus, setGitStatus] = useState<GitStatusResponse | null>(null);
   const [fromRef, setFromRef] = useState<string>("HEAD");
   const [toRef, setToRef] = useState<string>("WORKING_TREE");
   const [diff, setDiff] = useState<DiffResponse | null>(null);
   const [diffLoading, setDiffLoading] = useState<boolean>(false);
   const [liveVerifyLog, setLiveVerifyLog] = useState<string>("");
+  const [liveThreadStreams, setLiveThreadStreams] = useState<
+    Record<string, string>
+  >({});
+  const [draftThreadPrompt, setDraftThreadPrompt] = useState<string>("");
   const [busyAction, setBusyAction] = useState<string | null>(null);
 
   const [newSliceDialog, setNewSliceDialog] = useState<{
@@ -79,6 +92,7 @@ export function App() {
   }>({ open: false });
   const [rollbackTarget, setRollbackTarget] =
     useState<CheckpointRecord | null>(null);
+  const [commitDialogOpen, setCommitDialogOpen] = useState<boolean>(false);
   const [selectedProviderAgent, setSelectedProviderAgent] = useState<
     string | null
   >(null);
@@ -135,8 +149,16 @@ export function App() {
 
   const loadSliceDetailAndDiff = useCallback(
     async (sliceId: string, customFrom?: string, customTo?: string) => {
-      const nextDetail = await client.getSliceDetail(sliceId);
+      const [nextDetail, nextTurns, nextPresets, nextGit] = await Promise.all([
+        client.getSliceDetail(sliceId),
+        client.listTurns(sliceId).catch(() => [] as AgentTurnRecord[]),
+        client.getVerificationPresets(sliceId).catch(() => [] as VerificationPreset[]),
+        client.getGitStatus(sliceId).catch(() => null),
+      ]);
       setDetail(nextDetail);
+      setTurns(nextTurns);
+      setPresets(nextPresets);
+      setGitStatus(nextGit);
 
       const resolvedFrom = customFrom ?? fromRefLatest.current;
       const resolvedTo = customTo ?? toRefLatest.current;
@@ -187,6 +209,9 @@ export function App() {
         await loadSliceDetailAndDiff(nextId);
       } else {
         setDetail(null);
+        setTurns([]);
+        setPresets([]);
+        setGitStatus(null);
         setDiff(null);
       }
     } catch (err) {
@@ -223,12 +248,35 @@ export function App() {
         void refreshGlobal();
       },
       onProgress: (msg) => {
+        if (msg.sliceId !== selectedSliceRef.current) return;
         if (
           msg.channel === "verify" &&
-          msg.sliceId === selectedSliceRef.current &&
           typeof msg.payload.chunk === "string"
         ) {
           setLiveVerifyLog((prev) => (prev + msg.payload.chunk).slice(-8000));
+        } else if (msg.channel === "thread") {
+          const turnId =
+            typeof msg.payload.turnId === "string" ? msg.payload.turnId : "";
+          if (!turnId) return;
+          if (typeof msg.payload.chunk === "string") {
+            setLiveThreadStreams((prev) => ({
+              ...prev,
+              [turnId]: ((prev[turnId] ?? "") + msg.payload.chunk).slice(-8000),
+            }));
+          }
+          if (msg.payload.done === true || msg.payload.status === "running") {
+            if (msg.payload.done === true) {
+              setLiveThreadStreams((prev) => {
+                const next = { ...prev };
+                delete next[turnId];
+                return next;
+              });
+            }
+            void client
+              .listTurns(msg.sliceId)
+              .then(setTurns)
+              .catch(() => {});
+          }
         }
       },
       onAuthFailure: () => setTokenDialogOpen(true),
@@ -313,6 +361,8 @@ export function App() {
         diffLoading={diffLoading}
         fromRef={fromRef}
         toRef={toRef}
+        activeTab={centerTab}
+        onChangeTab={setCenterTab}
         onChangeDiffRange={handleChangeDiffRange}
         onCreateCheckpoint={async (label) => {
           if (!selectedSliceId) return;
@@ -380,12 +430,40 @@ export function App() {
             pushToast("Slice 已封存完成");
           });
         }}
+        turns={turns}
+        providers={providers}
+        liveThreadStreams={liveThreadStreams}
+        draftThreadPrompt={draftThreadPrompt}
+        onDraftThreadPromptChange={setDraftThreadPrompt}
+        onRunTurns={async (input: {
+          agents: string[];
+          role: AgentTurnRole;
+          prompt: string;
+          includeContext: boolean;
+          resumeSession: boolean;
+          autoCheckpoint: boolean;
+        }) => {
+          if (!selectedSliceId) return;
+          await withAction("thread", async () => {
+            const res = await client.runTurns(selectedSliceId, input);
+            await refreshGlobal();
+            const okCount = res.filter((r) => r.status === "completed").length;
+            pushToast(`协作执行结束：${okCount}/${res.length} 成功`);
+          });
+        }}
+        onCancelTurn={async (turnId) => {
+          await client.cancelTurn(turnId);
+          pushToast("已请求中止当前 Agent 任务");
+        }}
+        gitStatus={gitStatus}
+        onOpenCommitDialog={() => setCommitDialogOpen(true)}
         busyAction={busyAction}
       />
 
       <RightPane
         detail={detail}
         providers={providers}
+        presets={presets}
         liveVerifyLog={liveVerifyLog}
         onRunVerification={async (kind: VerificationKind, command: string) => {
           if (!selectedSliceId) return;
@@ -437,6 +515,28 @@ export function App() {
                 },
               });
             }
+          });
+        }}
+        onAssignFindingFix={async (agent, findingId, prompt) => {
+          if (!selectedSliceId) return;
+          setCenterTab("thread");
+          await withAction("thread", async () => {
+            const res = await client.runTurns(selectedSliceId, {
+              agents: [agent],
+              role: "fix",
+              prompt,
+              findingId,
+              includeContext: true,
+              resumeSession: true,
+              autoCheckpoint: true,
+            });
+            await refreshGlobal();
+            const done = res[0];
+            pushToast(
+              done?.status === "completed"
+                ? `${agent} 已完成自动修复`
+                : `${agent} 修复失败：${done?.errorCategory ?? "unknown"}`,
+            );
           });
         }}
         onCopyFixPrompt={(text) => {
@@ -504,6 +604,21 @@ export function App() {
           const next = await client.resetProviderHealth();
           setProviders(next);
           pushToast("已重置全部 Provider 健康状态");
+        }}
+      />
+
+      <CommitPushDialog
+        open={commitDialogOpen}
+        defaultMessage={
+          detail ? `feat: ${detail.statusView.slice.title}` : "chore: commit slice"
+        }
+        gitStatus={gitStatus}
+        onClose={() => setCommitDialogOpen(false)}
+        onCommit={async (input) => {
+          if (!selectedSliceId) return;
+          const res = await client.commitSlice(selectedSliceId, input);
+          await refreshGlobal();
+          pushToast(res.summary);
         }}
       />
 

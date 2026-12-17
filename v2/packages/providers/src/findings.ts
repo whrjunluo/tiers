@@ -37,6 +37,7 @@ export function buildReviewPrompt(
   userPrompt: string,
   diffSummary: string,
   patch: string,
+  learnings?: readonly string[],
 ): string {
   const maxPatchChars = 120_000;
   const trimmedPatch =
@@ -44,7 +45,12 @@ export function buildReviewPrompt(
       ? `${patch.slice(0, maxPatchChars)}\n\n[diff truncated at ${maxPatchChars} chars]`
       : patch;
 
-  return [
+  const cleanLearnings = (learnings ?? [])
+    .map((item) => item.trim())
+    .filter(Boolean)
+    .slice(0, 15);
+
+  const sections = [
     "You are performing a strict read-only code review on a frozen repository snapshot.",
     "Do not modify files. Report only concrete, evidence-backed issues.",
     "",
@@ -54,6 +60,18 @@ export function buildReviewPrompt(
     "```",
     'If there are no issues, return ```json {"findings": []} ```.',
     "",
+  ];
+
+  if (cleanLearnings.length > 0) {
+    sections.push(
+      "## Project & Workflow Learnings",
+      "Respect these established rules and avoid repeating dismissed false-positive patterns:",
+      ...cleanLearnings.map((l) => `- ${l}`),
+      "",
+    );
+  }
+
+  sections.push(
     "## User Review Request",
     userPrompt,
     "",
@@ -62,7 +80,9 @@ export function buildReviewPrompt(
     "",
     "## Frozen Diff",
     trimmedPatch || "(empty diff)",
-  ].join("\n");
+  );
+
+  return sections.join("\n");
 }
 
 function tryParseJsonCandidate(raw: string): ExtractedFinding[] | null {

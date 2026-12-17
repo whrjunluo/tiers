@@ -9,6 +9,7 @@ import { WebSocket, WebSocketServer } from "ws";
 import { z, ZodError } from "zod";
 import {
   AdjudicateFindingRequestSchema,
+  CommitSliceRequestSchema,
   CompleteSliceRequestSchema,
   CreateCheckpointRequestSchema,
   RecordLearningRequestSchema,
@@ -16,6 +17,7 @@ import {
   ResolveDecisionRequestSchema,
   ReviewRequestSchema,
   RollbackRequestSchema,
+  RunAgentTurnRequestSchema,
   UpsertSliceRequestSchema,
   UserVerifyRequestSchema,
   VerifyRequestSchema,
@@ -293,6 +295,41 @@ export function createHttpApp(
   app.post("/api/v1/reviews/:id/cancel", (c) => {
     const cancelled = controlPlane.cancelReview(c.req.param("id"));
     return c.json({ cancelled });
+  });
+
+  app.get("/api/v1/slices/:id/turns", (c) => {
+    const turns = controlPlane.listAgentTurns(c.req.param("id"));
+    return c.json({ turns });
+  });
+
+  app.post("/api/v1/slices/:id/turns", async (c) => {
+    const body = RunAgentTurnRequestSchema.parse(await c.req.json());
+    const turns = await controlPlane.runAgentTurns({
+      sliceId: c.req.param("id"),
+      ...body,
+    });
+    return c.json({ turns }, 201);
+  });
+
+  app.post("/api/v1/turns/:id/cancel", (c) => {
+    const cancelled = controlPlane.cancelAgentTurn(c.req.param("id"));
+    return c.json({ cancelled });
+  });
+
+  app.get("/api/v1/slices/:id/presets", (c) => {
+    const presets = controlPlane.getVerificationPresets(c.req.param("id"));
+    return c.json({ presets });
+  });
+
+  app.get("/api/v1/slices/:id/git-status", async (c) => {
+    const gitStatus = await controlPlane.getSliceGitStatus(c.req.param("id"));
+    return c.json({ gitStatus });
+  });
+
+  app.post("/api/v1/slices/:id/commit", async (c) => {
+    const body = CommitSliceRequestSchema.parse(await c.req.json());
+    const commit = await controlPlane.commitSlice(c.req.param("id"), body);
+    return c.json({ commit }, 201);
   });
 
   app.get("/api/v1/learnings", (c) => {

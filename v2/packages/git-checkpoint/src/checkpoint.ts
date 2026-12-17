@@ -17,6 +17,7 @@ const INTERNAL_EXCLUDES = [
   "docs/superpowers/.workflow-state.yaml",
   "docs/superpowers/.workflow-evidence",
   "docs/superpowers/.workflow-suspended",
+  ".worktrees",
 ];
 
 function validateSafeRefSegment(value: string, label: string): void {

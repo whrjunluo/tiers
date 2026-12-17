@@ -1,6 +1,7 @@
 export * from "./db/schema.js";
 export * from "./db/store.js";
 export * from "./db/health-store.js";
+export * from "./db/thread-store.js";
 export * from "./runner/verify.js";
 export * from "./service/control-plane.js";
 export * from "./http/app.js";

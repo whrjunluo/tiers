@@ -4,11 +4,16 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type {
+  AgentTurnMode,
+  AgentTurnRecord,
+  AgentTurnRole,
   CheckpointKind,
   CheckpointRecord,
+  CommitSliceResponse,
   DiffResponse,
   ErrorCategory,
   FindingDisposition,
+  GitStatusResponse,
   LearningRecord,
   OrchestrationEvent,
   ProjectRecord,
@@ -23,14 +28,18 @@ import type {
   SliceRecord,
   SliceStatusView,
   VerificationKind,
+  VerificationPreset,
   VerificationRecord,
 } from "@tiers/contracts";
 import { DomainRuleError, getSliceStatusView } from "@tiers/core";
 import {
+  commitAndPushRepo,
   createCheckpoint,
+  createSliceWorktree,
   deleteCheckpointRefs,
   diffRefs,
   EMPTY_TREE_SHA,
+  getGitStatusSummary,
   getHeadBranch,
   getWorkingTreeSha,
   isGitRepo,
@@ -40,6 +49,8 @@ import {
 } from "@tiers/git-checkpoint";
 import {
   buildReviewPrompt,
+  defaultHealthRecord,
+  effectiveTimeoutMs,
   ProviderRegistry,
   recordProviderOutcome,
   resetProviderHealth as resetHealthStore,
@@ -49,7 +60,11 @@ import {
 } from "@tiers/providers";
 import { SqliteHealthStore } from "../db/health-store.js";
 import { SqliteEventStore } from "../db/store.js";
-import { runVerificationCommand } from "../runner/verify.js";
+import { SqliteThreadStore } from "../db/thread-store.js";
+import {
+  detectVerificationPresets,
+  runVerificationCommand,
+} from "../runner/verify.js";
 
 export class NotFoundError extends Error {
   constructor(message: string) {
@@ -96,8 +111,10 @@ export class ControlPlaneService extends EventEmitter {
   private readonly store: SqliteEventStore;
   private readonly registry: ProviderRegistry;
   private readonly healthStore: HealthStore;
+  private readonly threadStore: SqliteThreadStore;
   private readonly customReviewExecutor?: ReviewExecutor;
   private readonly activeReviewAborts = new Map<string, AbortController>();
+  private readonly activeTurnAborts = new Map<string, AbortController>();
 
   constructor(
     store: SqliteEventStore,
@@ -117,6 +134,7 @@ export class ControlPlaneService extends EventEmitter {
       });
     this.healthStore =
       options?.healthStore ?? new SqliteHealthStore(store.getDatabase());
+    this.threadStore = new SqliteThreadStore(store.getDatabase());
     this.customReviewExecutor = options?.reviewExecutor;
   }
 
@@ -281,18 +299,37 @@ export class ControlPlaneService extends EventEmitter {
     requireBusinessCheck?: boolean;
     requireFidelityCheck?: boolean;
     requireCrossReview?: boolean;
+    useWorktree?: boolean;
+    worktreeBranch?: string;
     blockingQuestion?: { question: string; options?: string[] };
     commandId?: string;
   }): Promise<SliceRecord> {
     const project = await this.registerProject({ repoRoot: input.repoRoot });
-    const branch = await getHeadBranch(project.repoRoot);
+    let effectiveRepoRoot = project.repoRoot;
+    let effectiveBranch = await getHeadBranch(project.repoRoot);
+
+    if (input.useWorktree && !input.sliceId) {
+      try {
+        const wt = await createSliceWorktree(project.repoRoot, {
+          slug: input.title,
+          branch: input.worktreeBranch,
+        });
+        effectiveRepoRoot = wt.worktreePath;
+        effectiveBranch = wt.branch;
+      } catch (err) {
+        throw new InvalidInputError(
+          err instanceof Error ? err.message : String(err),
+        );
+      }
+    }
+
     const events = this.store.dispatch({
       commandId: input.commandId ?? crypto.randomUUID(),
       type: "slice.upsert",
       sliceId: input.sliceId,
       projectId: project.id,
-      repoRoot: project.repoRoot,
-      branch,
+      repoRoot: effectiveRepoRoot,
+      branch: effectiveBranch,
       title: input.title,
       goal: input.goal,
       riskProfile: input.riskProfile,
@@ -599,10 +636,16 @@ export class ControlPlaneService extends EventEmitter {
         const diffSummary = diff.files
           .map((f) => `${f.status}\t${f.path} (+${f.insertions}/-${f.deletions})`)
           .join("\n");
+        const relevantLearnings = this.store
+          .listLearnings()
+          .filter((l) => l.projectId === null || l.projectId === slice.projectId)
+          .slice(-15)
+          .map((l) => `[${l.category}] ${l.note}`);
         const frozenPrompt = buildReviewPrompt(
           input.prompt,
           diffSummary,
           diff.patch,
+          relevantLearnings,
         );
         output = await runCrossReview({
           registry: this.registry,
@@ -861,6 +904,317 @@ export class ControlPlaneService extends EventEmitter {
       throw new Error("Missing learning.recorded event");
     }
     return created.payload.learning;
+  }
+
+  listAgentTurns(sliceId: string): AgentTurnRecord[] {
+    const slice = this.store.getState().slices[sliceId];
+    if (!slice) {
+      throw new NotFoundError(`Slice not found: ${sliceId}`);
+    }
+    return this.threadStore.listBySlice(sliceId);
+  }
+
+  cancelAgentTurn(turnId: string): boolean {
+    const controller = this.activeTurnAborts.get(turnId);
+    if (!controller) return false;
+    controller.abort();
+    return true;
+  }
+
+  async runAgentTurns(input: {
+    sliceId: string;
+    agents: string[];
+    role: AgentTurnRole;
+    mode?: AgentTurnMode;
+    prompt: string;
+    includeContext?: boolean;
+    resumeSession?: boolean;
+    autoCheckpoint?: boolean;
+    findingId?: string;
+    timeoutMs?: number;
+  }): Promise<AgentTurnRecord[]> {
+    const slice = this.store.getState().slices[input.sliceId];
+    if (!slice) {
+      throw new NotFoundError(`Slice not found: ${input.sliceId}`);
+    }
+    const mode: AgentTurnMode =
+      input.mode ??
+      (input.role === "plan" || input.role === "review"
+        ? "review"
+        : "delegate");
+
+    const requestedAgents = Array.from(
+      new Set(
+        input.agents
+          .map((a) => this.registry.resolveName(a.trim()))
+          .filter(Boolean),
+      ),
+    );
+    if (requestedAgents.length === 0) {
+      throw new InvalidInputError("Select at least one installed agent");
+    }
+    if (mode === "delegate" && requestedAgents.length > 1) {
+      throw new InvalidInputError(
+        "Only one agent may run in write (delegate) mode at a time to prevent concurrent file conflicts; select multiple agents in Plan/Review mode or isolate via Worktree",
+      );
+    }
+
+    const targets = requestedAgents.map((agent) => {
+      const adapter = this.registry.getAdapter(agent);
+      if (!adapter) {
+        throw new NotFoundError(`Provider not found: ${agent}`);
+      }
+      const binaryPath = this.registry.findBinary(adapter);
+      if (!binaryPath) {
+        throw new InvalidInputError(`Provider is not installed: ${adapter.id}`);
+      }
+      return { adapter, binaryPath };
+    });
+
+    if (input.findingId) {
+      const existingFinding = (
+        this.store.getState().findings[slice.id] ?? []
+      ).find((f) => f.id === input.findingId);
+      if (existingFinding && existingFinding.disposition === "open") {
+        this.adjudicateFinding({
+          sliceId: slice.id,
+          findingId: existingFinding.id,
+          disposition: "accepted_fix",
+          dispositionNote: `Assigned to ${targets[0]!.adapter.id}`,
+        });
+      }
+    }
+
+    const includeContext = input.includeContext ?? true;
+    const resumeSession = input.resumeSession ?? true;
+    const autoCheckpoint = input.autoCheckpoint ?? true;
+
+    let effectivePrompt = input.prompt;
+    if (includeContext) {
+      const learnings = this.store
+        .listLearnings()
+        .filter((l) => l.projectId === null || l.projectId === slice.projectId)
+        .slice(-8)
+        .map((l) => `- [${l.category}] ${l.note}`);
+      const recentTurns = this.threadStore
+        .listBySlice(slice.id)
+        .filter((t) => t.status === "completed" && t.response.trim())
+        .slice(-2)
+        .map((t) => {
+          const snippet =
+            t.response.length > 1500
+              ? `${t.response.slice(0, 1500)}...`
+              : t.response;
+          return `### ${t.agent} (${t.role})\n${snippet}`;
+        });
+
+      const contextLines = [
+        "## Collaborative Slice Context",
+        `- Title: ${slice.title}`,
+        `- Goal: ${slice.goal}`,
+        `- Branch: ${slice.branch} | Risk: ${slice.riskProfile}`,
+      ];
+      if (learnings.length > 0) {
+        contextLines.push("", "## Project Learnings", ...learnings);
+      }
+      if (recentTurns.length > 0) {
+        contextLines.push("", "## Recent Agent Handoffs", ...recentTurns);
+      }
+      contextLines.push("", `## Task (${input.role})`, input.prompt);
+      effectivePrompt = contextLines.join("\n");
+    }
+
+    const executeOne = async (target: {
+      adapter: NonNullable<ReturnType<ProviderRegistry["getAdapter"]>>;
+      binaryPath: string;
+    }): Promise<AgentTurnRecord> => {
+      const turnId = `turn-${crypto.randomUUID().slice(0, 12)}`;
+      const createdAt = new Date().toISOString();
+      const health =
+        this.healthStore.get(target.adapter.id) ??
+        defaultHealthRecord(target.adapter.id);
+      const timeoutMs = effectiveTimeoutMs(health, input.timeoutMs, "standard");
+      const sessionId =
+        resumeSession && target.adapter.supportsResume
+          ? this.threadStore.getLatestSessionId(slice.id, target.adapter.id) ??
+            undefined
+          : undefined;
+
+      const initialTurn: AgentTurnRecord = {
+        id: turnId,
+        sliceId: slice.id,
+        agent: target.adapter.id,
+        family: target.adapter.family,
+        role: input.role,
+        mode,
+        prompt: input.prompt,
+        status: "running",
+        providerSessionId: sessionId ?? null,
+        response: "",
+        errorCategory: null,
+        errorDetail: null,
+        durationMs: 0,
+        checkpointId: null,
+        createdAt,
+        finishedAt: null,
+      };
+      this.threadStore.insert(initialTurn);
+      this.emit("progress", {
+        sliceId: slice.id,
+        channel: "thread",
+        payload: {
+          turnId,
+          agent: target.adapter.id,
+          role: input.role,
+          status: "running",
+        },
+      });
+
+      const controller = new AbortController();
+      this.activeTurnAborts.set(turnId, controller);
+
+      const beforeTreeSha =
+        mode === "delegate" && autoCheckpoint
+          ? await getWorkingTreeSha(slice.repoRoot).catch(() => null)
+          : null;
+
+      let result;
+      try {
+        result = await runAdapterProcess({
+          adapter: target.adapter,
+          binaryPath: target.binaryPath,
+          request: {
+            prompt: effectivePrompt,
+            cwd: slice.repoRoot,
+            mode,
+            sessionId,
+            timeoutMs,
+            signal: controller.signal,
+            onEvent: (ev) => {
+              if (ev.type === "message_delta") {
+                this.emit("progress", {
+                  sliceId: slice.id,
+                  channel: "thread",
+                  payload: {
+                    turnId,
+                    agent: target.adapter.id,
+                    chunk: `${ev.text}\n`,
+                  },
+                });
+              }
+            },
+          },
+        });
+      } finally {
+        this.activeTurnAborts.delete(turnId);
+      }
+
+      if (!result.cancelled) {
+        recordProviderOutcome(this.healthStore, target.adapter.id, {
+          kind: result.success
+            ? "success"
+            : result.timedOut
+              ? "timeout"
+              : "failure",
+          timeoutMs,
+          durationMs: result.durationMs,
+          error: result.errorDetail ?? result.stderrTail,
+          errorCategory: result.errorCategory,
+        });
+      }
+
+      let checkpointId: string | null = null;
+      if (result.success && mode === "delegate" && autoCheckpoint) {
+        const afterTreeSha = await getWorkingTreeSha(slice.repoRoot).catch(
+          () => null,
+        );
+        if (afterTreeSha && afterTreeSha !== beforeTreeSha) {
+          const cp = await this.createCheckpoint({
+            sliceId: slice.id,
+            kind: "post_delegate",
+            label: `agent:${target.adapter.id} ${input.role}`,
+          });
+          checkpointId = cp.id;
+        }
+      }
+
+      const finalStatus: AgentTurnRecord["status"] = result.success
+        ? "completed"
+        : result.cancelled
+          ? "cancelled"
+          : "failed";
+      const finishedAt = new Date().toISOString();
+      const nextSessionId = result.sessionId ?? sessionId ?? null;
+
+      this.threadStore.update(turnId, {
+        status: finalStatus,
+        providerSessionId: nextSessionId,
+        response: result.message,
+        errorCategory: result.errorCategory ?? null,
+        errorDetail: result.errorDetail ?? null,
+        durationMs: result.durationMs,
+        checkpointId,
+        finishedAt,
+      });
+
+      this.emit("progress", {
+        sliceId: slice.id,
+        channel: "thread",
+        payload: {
+          turnId,
+          agent: target.adapter.id,
+          status: finalStatus,
+          done: true,
+        },
+      });
+
+      return {
+        ...initialTurn,
+        status: finalStatus,
+        providerSessionId: nextSessionId,
+        response: result.message,
+        errorCategory: result.errorCategory ?? null,
+        errorDetail: result.errorDetail ?? null,
+        durationMs: result.durationMs,
+        checkpointId,
+        finishedAt,
+      };
+    };
+
+    return Promise.all(targets.map(executeOne));
+  }
+
+  getVerificationPresets(sliceId: string): VerificationPreset[] {
+    const slice = this.store.getState().slices[sliceId];
+    if (!slice) {
+      throw new NotFoundError(`Slice not found: ${sliceId}`);
+    }
+    return detectVerificationPresets(slice.repoRoot);
+  }
+
+  async getSliceGitStatus(sliceId: string): Promise<GitStatusResponse> {
+    const slice = this.store.getState().slices[sliceId];
+    if (!slice) {
+      throw new NotFoundError(`Slice not found: ${sliceId}`);
+    }
+    return getGitStatusSummary(slice.repoRoot);
+  }
+
+  async commitSlice(
+    sliceId: string,
+    input: { message: string; push?: boolean },
+  ): Promise<CommitSliceResponse> {
+    const slice = this.store.getState().slices[sliceId];
+    if (!slice) {
+      throw new NotFoundError(`Slice not found: ${sliceId}`);
+    }
+    try {
+      return await commitAndPushRepo(slice.repoRoot, input);
+    } catch (err) {
+      throw new InvalidInputError(
+        err instanceof Error ? err.message : String(err),
+      );
+    }
   }
 
   getRegistry(): ProviderRegistry {

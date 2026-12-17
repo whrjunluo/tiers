@@ -652,4 +652,195 @@ describe("@tiers/server control plane", () => {
       store.close();
     }
   });
+
+  it("orchestrates collaborative multi-agent turns, auto-checkpoints, presets, and slice commit", async () => {
+    const repo = makeTempGitRepo();
+    fs.writeFileSync(
+      path.join(repo, "package.json"),
+      JSON.stringify({
+        name: "collab-demo",
+        scripts: { test: "node -e 'process.exit(0)'", typecheck: "tsc --noEmit" },
+      }),
+      "utf8",
+    );
+    execFileSync("git", ["-C", repo, "add", "package.json"]);
+    execFileSync("git", ["-C", repo, "commit", "-q", "-m", "add package.json"]);
+
+    const binDir = makeTempDir("tiers-collab-bins-");
+    const dbDir = makeTempDir("tiers-collab-db-");
+    const promptCapture = path.join(dbDir, "captured-codex-prompt.txt");
+    const resumeCapture = path.join(dbDir, "captured-resume.txt");
+
+    const writeMock = (name: string, body: string) => {
+      const p = path.join(binDir, name);
+      fs.writeFileSync(p, `#!/usr/bin/env node\n${body}\n`, {
+        encoding: "utf8",
+        mode: 0o755,
+      });
+      return p;
+    };
+
+    const claudeBin = writeMock(
+      "claude",
+      `
+      process.stdout.write(JSON.stringify({
+        session_id: "claude-plan-1",
+        subtype: "success",
+        result: "PLAN_BY_CLAUDE: create helper.ts"
+      }));
+      `,
+    );
+    const codexBin = writeMock(
+      "codex",
+      `
+      const fs = require("node:fs");
+      const path = require("node:path");
+      const prompt = process.argv[process.argv.length - 1] || "";
+      fs.writeFileSync(${JSON.stringify(promptCapture)}, prompt);
+      const resumeIdx = process.argv.indexOf("resume");
+      if (resumeIdx !== -1) {
+        fs.writeFileSync(${JSON.stringify(resumeCapture)}, process.argv[resumeIdx + 1] || "");
+      }
+      if (!process.argv.includes("read-only")) {
+        fs.writeFileSync(path.join(process.cwd(), "helper.ts"), "export const ok = 42;\\n");
+      }
+      process.stdout.write(JSON.stringify({ thread_id: "codex-sess-1" }) + "\\n");
+      process.stdout.write(JSON.stringify({
+        item: { type: "agent_message", text: "CODEX_DONE" }
+      }) + "\\n");
+      process.stdout.write(JSON.stringify({ type: "turn.completed" }) + "\\n");
+      `,
+    );
+
+    const store = new SqliteEventStore(path.join(dbDir, "state.sqlite"));
+    const registry = new ProviderRegistry({
+      binaryOverrides: { claude: claudeBin, codex: codexBin },
+      searchDirs: [binDir],
+    });
+    const cp = new ControlPlaneService(store, { registry });
+    const token = "collab-token-0123456789abcdef";
+    const running = await startHttpServer(cp, { token, host: "127.0.0.1", port: 0 });
+
+    try {
+      cp.recordLearning({
+        category: "architecture",
+        note: "Always export typed helpers",
+      });
+
+      const slice = await cp.upsertSlice({
+        repoRoot: repo,
+        title: "Collab helper",
+        goal: "Plan with 2 agents then implement with codex",
+        riskProfile: "standard",
+        useWorktree: true,
+      });
+      expect(slice.repoRoot).toContain(".worktrees");
+
+      // 1. Parallel read-only plan with claude + codex
+      const planRes = await fetch(`${running.url}/api/v1/slices/${slice.id}/turns`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          agents: ["claude", "codex"],
+          role: "plan",
+          prompt: "Outline the helper design",
+        }),
+      });
+      expect(planRes.status).toBe(201);
+      const planJson = (await planRes.json()) as {
+        turns: Array<{ agent: string; status: string; mode: string }>;
+      };
+      expect(planJson.turns).toHaveLength(2);
+      expect(planJson.turns.every((t) => t.status === "completed" && t.mode === "review")).toBe(
+        true,
+      );
+
+      // 2. Delegate implement to codex -> receives previous turn handoff + learnings + resumes session + auto-checkpoints
+      const implRes = await fetch(`${running.url}/api/v1/slices/${slice.id}/turns`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          agents: ["codex"],
+          role: "implement",
+          prompt: "Write helper.ts",
+          includeContext: true,
+          resumeSession: true,
+          autoCheckpoint: true,
+        }),
+      });
+      expect(implRes.status).toBe(201);
+      const implJson = (await implRes.json()) as {
+        turns: Array<{ checkpointId: string | null; providerSessionId: string | null }>;
+      };
+      expect(implJson.turns[0]?.checkpointId).toBeTruthy();
+      expect(implJson.turns[0]?.providerSessionId).toBe("codex-sess-1");
+
+      const capturedPrompt = fs.readFileSync(promptCapture, "utf8");
+      expect(capturedPrompt).toContain("PLAN_BY_CLAUDE: create helper.ts");
+      expect(capturedPrompt).toContain("Always export typed helpers");
+      expect(fs.readFileSync(resumeCapture, "utf8")).toBe("codex-sess-1");
+
+      // 3. Reject multiple simultaneous write agents
+      const badMultiWrite = await fetch(
+        `${running.url}/api/v1/slices/${slice.id}/turns`,
+        {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            agents: ["claude", "codex"],
+            role: "implement",
+            prompt: "Both write",
+          }),
+        },
+      );
+      expect(badMultiWrite.status).toBe(400);
+
+      // 4. Presets, git status, and commit
+      const presetsRes = await fetch(`${running.url}/api/v1/slices/${slice.id}/presets`, {
+        headers: { authorization: `Bearer ${token}` },
+      });
+      expect(presetsRes.status).toBe(200);
+      const presetsJson = (await presetsRes.json()) as {
+        presets: Array<{ kind: string; command: string }>;
+      };
+      expect(presetsJson.presets.some((p) => p.kind === "test")).toBe(true);
+
+      const statusRes = await fetch(
+        `${running.url}/api/v1/slices/${slice.id}/git-status`,
+        { headers: { authorization: `Bearer ${token}` } },
+      );
+      const statusJson = (await statusRes.json()) as {
+        gitStatus: { clean: boolean; changedCount: number; isWorktree: boolean };
+      };
+      expect(statusJson.gitStatus.clean).toBe(false);
+      expect(statusJson.gitStatus.isWorktree).toBe(true);
+
+      const commitRes = await fetch(`${running.url}/api/v1/slices/${slice.id}/commit`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ message: "feat: add helper.ts", push: false }),
+      });
+      expect(commitRes.status).toBe(201);
+      const commitJson = (await commitRes.json()) as {
+        commit: { commitSha: string; pushed: boolean };
+      };
+      expect(commitJson.commit.commitSha).toMatch(/^[0-9a-f]{40}$/);
+      expect(commitJson.commit.pushed).toBe(false);
+    } finally {
+      await running.close();
+      store.close();
+    }
+  });
 });

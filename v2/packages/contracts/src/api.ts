@@ -1,5 +1,7 @@
 import { z } from "zod";
 import {
+  AgentTurnModeSchema,
+  AgentTurnRoleSchema,
   CheckpointKindSchema,
   CheckpointRecordSchema,
   DecisionRecordSchema,
@@ -76,6 +78,8 @@ export const UpsertSliceRequestSchema = z.object({
   requireBusinessCheck: z.boolean().optional(),
   requireFidelityCheck: z.boolean().optional(),
   requireCrossReview: z.boolean().optional(),
+  useWorktree: z.boolean().optional(),
+  worktreeBranch: z.string().min(1).optional(),
   blockingQuestion: z
     .object({
       question: z.string().min(1),
@@ -139,6 +143,33 @@ export const RecordLearningRequestSchema = z.object({
   sourceSliceId: z.string().nullable().optional(),
 });
 
+export const RunAgentTurnRequestSchema = z.object({
+  agents: z.array(z.string().min(1)).min(1),
+  role: AgentTurnRoleSchema.default("implement"),
+  mode: AgentTurnModeSchema.optional(),
+  prompt: z.string().min(1),
+  includeContext: z.boolean().default(true),
+  resumeSession: z.boolean().default(true),
+  autoCheckpoint: z.boolean().default(true),
+  findingId: z.string().min(1).optional(),
+  timeoutMs: z.number().int().positive().max(1_800_000).optional(),
+});
+export type RunAgentTurnRequest = z.infer<typeof RunAgentTurnRequestSchema>;
+
+export const CommitSliceRequestSchema = z.object({
+  message: z.string().min(1),
+  push: z.boolean().default(false),
+});
+export type CommitSliceRequest = z.infer<typeof CommitSliceRequestSchema>;
+
+export const CommitSliceResponseSchema = z.object({
+  commitSha: z.string().min(1),
+  branch: z.string().min(1),
+  pushed: z.boolean(),
+  summary: z.string(),
+});
+export type CommitSliceResponse = z.infer<typeof CommitSliceResponseSchema>;
+
 export const HealthResponseSchema = z.object({
   ok: z.literal(true),
   version: z.string(),
@@ -180,7 +211,7 @@ export const WsServerMessageSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("progress"),
     sliceId: z.string().min(1),
-    channel: z.enum(["verify", "review"]),
+    channel: z.enum(["verify", "review", "thread"]),
     payload: z.record(z.unknown()),
   }),
   z.object({

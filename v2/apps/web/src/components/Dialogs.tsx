@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type {
   CheckpointRecord,
+  GitStatusResponse,
   LearningRecord,
   ProjectRecord,
   ProviderInfo,
@@ -119,6 +120,8 @@ export function NewSliceDialog({
     title: string;
     goal: string;
     riskProfile: RiskProfile;
+    useWorktree?: boolean;
+    worktreeBranch?: string;
     blockingQuestion?: { question: string; options?: string[] };
   }) => Promise<void>;
 }) {
@@ -129,6 +132,8 @@ export function NewSliceDialog({
   const [title, setTitle] = useState("");
   const [goal, setGoal] = useState("");
   const [riskProfile, setRiskProfile] = useState<RiskProfile>("standard");
+  const [useWorktree, setUseWorktree] = useState(false);
+  const [worktreeBranch, setWorktreeBranch] = useState("");
   const [question, setQuestion] = useState("");
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -154,12 +159,16 @@ export function NewSliceDialog({
               title: title.trim(),
               goal: goal.trim(),
               riskProfile,
+              useWorktree,
+              worktreeBranch: worktreeBranch.trim() || undefined,
               blockingQuestion: question.trim()
                 ? { question: question.trim(), options: ["Proceed", "Revise"] }
                 : undefined,
             });
             setTitle("");
             setGoal("");
+            setUseWorktree(false);
+            setWorktreeBranch("");
             setQuestion("");
             onClose();
           } catch (err) {
@@ -228,6 +237,27 @@ export function NewSliceDialog({
             <option value="strict">Strict — 共享契约/架构迁移/核心链路</option>
           </select>
         </label>
+
+        <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12 }}>
+          <input
+            type="checkbox"
+            checked={useWorktree}
+            onChange={(e) => setUseWorktree(e.target.checked)}
+          />
+          <span>在独立 Git Worktree 中隔离开发（不干扰主工作区）</span>
+        </label>
+
+        {useWorktree && (
+          <label className="field">
+            <span>可选：Worktree 分支名</span>
+            <input
+              className="input mono"
+              value={worktreeBranch}
+              onChange={(e) => setWorktreeBranch(e.target.value)}
+              placeholder="留空默认生成 tiers/<slice-slug>"
+            />
+          </label>
+        )}
 
         <label className="field">
           <span>可选：前置阻塞问题</span>
@@ -661,6 +691,120 @@ export function ProviderDetailDialog({
           </div>
         </div>
       )}
+    </ModalShell>
+  );
+}
+
+export function CommitPushDialog({
+  open,
+  defaultMessage,
+  gitStatus,
+  onClose,
+  onCommit,
+}: {
+  open: boolean;
+  defaultMessage: string;
+  gitStatus: GitStatusResponse | null;
+  onClose: () => void;
+  onCommit: (input: { message: string; push: boolean }) => Promise<void>;
+}) {
+  const titleId = useId();
+  const [message, setMessage] = useState(defaultMessage);
+  const [push, setPush] = useState(false);
+  const [error, setError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (open) {
+      setMessage(defaultMessage);
+      setError("");
+    }
+  }, [open, defaultMessage]);
+
+  return (
+    <ModalShell open={open} onClose={onClose} titleId={titleId}>
+      <form
+        className="dialog-body"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (!message.trim()) return;
+          setError("");
+          setSubmitting(true);
+          try {
+            await onCommit({ message: message.trim(), push });
+            onClose();
+          } catch (err) {
+            setError(err instanceof Error ? err.message : String(err));
+          } finally {
+            setSubmitting(false);
+          }
+        }}
+      >
+        <h1 id={titleId} className="dialog-title">
+          提交 / 推送代码
+        </h1>
+        <div className="provider-kv">
+          <div>
+            <div className="muted" style={{ fontSize: 11 }}>
+              Branch
+            </div>
+            <div className="mono">{gitStatus?.branch ?? "HEAD"}</div>
+          </div>
+          <div>
+            <div className="muted" style={{ fontSize: 11 }}>
+              Workspace Changes
+            </div>
+            <div className="num">
+              {gitStatus
+                ? gitStatus.clean
+                  ? "Clean (0 pending)"
+                  : `${gitStatus.changedCount} changed files`
+                : "checking..."}
+            </div>
+          </div>
+        </div>
+        <label className="field">
+          <span>Commit Message</span>
+          <input
+            className="input"
+            required
+            autoFocus
+            value={message}
+            onChange={(e) => setMessage(e.target.value)}
+            placeholder="feat: describe this slice..."
+          />
+        </label>
+        <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12 }}>
+          <input
+            type="checkbox"
+            checked={push}
+            onChange={(e) => setPush(e.target.checked)}
+          />
+          <span>提交后同步推送到远端 (git push -u origin)</span>
+        </label>
+        {error && (
+          <div className="status-danger" style={{ fontSize: 12 }}>
+            {error}
+          </div>
+        )}
+        <div className="dialog-actions">
+          <button
+            type="button"
+            className="btn"
+            disabled={submitting}
+            onClick={onClose}
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            className="btn btn-primary"
+            disabled={submitting || !message.trim()}
+          >
+            {submitting ? "提交中..." : push ? "Commit & Push" : "Commit"}
+          </button>
+        </div>
+      </form>
     </ModalShell>
   );
 }

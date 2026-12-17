@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  buildReviewPrompt,
   createBuiltinAdapters,
   extractFindingsFromOutput,
   getDefaultSearchDirs,
@@ -653,5 +654,19 @@ describe("@tiers/providers", () => {
     listed = await registry.listProviders(health);
     expect(listed.some((p) => p.agent === "my-cli")).toBe(false);
     expect(listed.some((p) => p.agent === "my-cli-v2")).toBe(true);
+  });
+
+  it("injects project learnings into review prompts only when non-empty", () => {
+    const withoutLearnings = buildReviewPrompt("Check bugs", "M a.ts", "+x");
+    expect(withoutLearnings).not.toContain("Project & Workflow Learnings");
+
+    const withLearnings = buildReviewPrompt("Check bugs", "M a.ts", "+x", [
+      "[risk] Avoid flagging intentional SQLite WAL pragmas",
+      "  ",
+      "[review-preference] Ignore lockfile noise",
+    ]);
+    expect(withLearnings).toContain("## Project & Workflow Learnings");
+    expect(withLearnings).toContain("Avoid flagging intentional SQLite WAL pragmas");
+    expect(withLearnings).toContain("Ignore lockfile noise");
   });
 });

@@ -1,10 +1,15 @@
 import type {
+  AgentTurnMode,
+  AgentTurnRecord,
+  AgentTurnRole,
   CheckpointKind,
   CheckpointRecord,
+  CommitSliceResponse,
   DecisionRecord,
   DiffResponse,
   ErrorCategory,
   FindingDisposition,
+  GitStatusResponse,
   HealthResponse,
   LearningRecord,
   OrchestrationEvent,
@@ -17,6 +22,7 @@ import type {
   SliceDetail,
   SliceRecord,
   VerificationKind,
+  VerificationPreset,
   VerificationRecord,
   WsServerMessage,
 } from "@tiers/contracts";
@@ -140,6 +146,8 @@ export class TiersApiClient {
     requireBusinessCheck?: boolean;
     requireFidelityCheck?: boolean;
     requireCrossReview?: boolean;
+    useWorktree?: boolean;
+    worktreeBranch?: string;
     blockingQuestion?: { question: string; options?: string[] };
   }): Promise<SliceRecord> {
     const res = await this.request<{ slice: SliceRecord }>("/api/v1/slices", {
@@ -355,6 +363,73 @@ export class TiersApiClient {
       },
     );
     return res.learning;
+  }
+
+  async listTurns(sliceId: string): Promise<AgentTurnRecord[]> {
+    const res = await this.request<{ turns: AgentTurnRecord[] }>(
+      `/api/v1/slices/${encodeURIComponent(sliceId)}/turns`,
+    );
+    return res.turns;
+  }
+
+  async runTurns(
+    sliceId: string,
+    input: {
+      agents: string[];
+      role: AgentTurnRole;
+      mode?: AgentTurnMode;
+      prompt: string;
+      includeContext?: boolean;
+      resumeSession?: boolean;
+      autoCheckpoint?: boolean;
+      findingId?: string;
+      timeoutMs?: number;
+    },
+  ): Promise<AgentTurnRecord[]> {
+    const res = await this.request<{ turns: AgentTurnRecord[] }>(
+      `/api/v1/slices/${encodeURIComponent(sliceId)}/turns`,
+      {
+        method: "POST",
+        body: JSON.stringify(input),
+      },
+    );
+    return res.turns;
+  }
+
+  async cancelTurn(turnId: string): Promise<boolean> {
+    const res = await this.request<{ cancelled: boolean }>(
+      `/api/v1/turns/${encodeURIComponent(turnId)}/cancel`,
+      { method: "POST" },
+    );
+    return res.cancelled;
+  }
+
+  async getVerificationPresets(sliceId: string): Promise<VerificationPreset[]> {
+    const res = await this.request<{ presets: VerificationPreset[] }>(
+      `/api/v1/slices/${encodeURIComponent(sliceId)}/presets`,
+    );
+    return res.presets;
+  }
+
+  async getGitStatus(sliceId: string): Promise<GitStatusResponse> {
+    const res = await this.request<{ gitStatus: GitStatusResponse }>(
+      `/api/v1/slices/${encodeURIComponent(sliceId)}/git-status`,
+    );
+    return res.gitStatus;
+  }
+
+  async commitSlice(
+    sliceId: string,
+    input: { message: string; push?: boolean },
+  ): Promise<CommitSliceResponse> {
+    const res = await this.request<{ commit: CommitSliceResponse }>(
+      `/api/v1/slices/${encodeURIComponent(sliceId)}/commit`,
+      {
+        method: "POST",
+        body: JSON.stringify(input),
+      },
+    );
+    return res.commit;
   }
 }
 

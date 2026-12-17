@@ -158,5 +158,26 @@ export function initializeSchema(db: DatabaseSync): void {
       last_error_category TEXT,
       updated_at TEXT
     );
+
+    CREATE TABLE IF NOT EXISTS agent_turns (
+      id TEXT PRIMARY KEY,
+      slice_id TEXT NOT NULL REFERENCES slices(id),
+      agent TEXT NOT NULL,
+      family TEXT NOT NULL,
+      role TEXT NOT NULL,
+      mode TEXT NOT NULL,
+      prompt TEXT NOT NULL,
+      status TEXT NOT NULL,
+      provider_session_id TEXT,
+      response TEXT NOT NULL,
+      error_category TEXT,
+      error_detail TEXT,
+      duration_ms INTEGER NOT NULL,
+      checkpoint_id TEXT,
+      created_at TEXT NOT NULL,
+      finished_at TEXT
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_agent_turns_slice ON agent_turns(slice_id, created_at);
   `);
 }
