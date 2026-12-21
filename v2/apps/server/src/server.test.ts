@@ -843,4 +843,69 @@ describe("@tiers/server control plane", () => {
       store.close();
     }
   });
+
+  it("installs a built-in provider using its trusted installCommand and rescans automatically", async () => {
+    const binDir = makeTempDir("tiers-install-bin-");
+    const targetBin = path.join(binDir, "demo-agent");
+    const store = new SqliteEventStore(":memory:");
+    const registry = new ProviderRegistry({
+      adapters: [
+        {
+          id: "demo-agent",
+          aliases: [],
+          binary: "demo-agent",
+          family: "demo",
+          autoEligible: false,
+          supportsResume: false,
+          supportsStdinPrompt: false,
+          installCommand: `printf '#!/bin/sh\\necho installed\\n' > ${JSON.stringify(targetBin)} && chmod +x ${JSON.stringify(targetBin)}`,
+          buildCommand: ({ prompt }) => ({ args: [prompt] }),
+          parseOutput: (ctx) => ({
+            ok: ctx.exitCode === 0,
+            sessionId: null,
+            message: ctx.rawStdout,
+          }),
+        },
+      ],
+      searchDirs: [binDir],
+    });
+    const cp = new ControlPlaneService(store, { registry });
+    const token = "install-token-0123456789abcdef";
+    const running = await startHttpServer(cp, { token, host: "127.0.0.1", port: 0 });
+
+    try {
+      const before = await cp.listProviders();
+      expect(before[0]?.installed).toBe(false);
+
+      const installRes = await fetch(
+        `${running.url}/api/v1/providers/demo-agent/install`,
+        {
+          method: "POST",
+          headers: { authorization: `Bearer ${token}` },
+        },
+      );
+      expect(installRes.status).toBe(200);
+      const json = (await installRes.json()) as {
+        action: string;
+        success: boolean;
+        provider: { installed: boolean; binaryPath: string | null };
+      };
+      expect(json.action).toBe("install");
+      expect(json.success).toBe(true);
+      expect(json.provider.installed).toBe(true);
+      expect(json.provider.binaryPath).toBe(targetBin);
+
+      const missingRes = await fetch(
+        `${running.url}/api/v1/providers/does-not-exist/install`,
+        {
+          method: "POST",
+          headers: { authorization: `Bearer ${token}` },
+        },
+      );
+      expect(missingRes.status).toBe(404);
+    } finally {
+      await running.close();
+      store.close();
+    }
+  });
 });

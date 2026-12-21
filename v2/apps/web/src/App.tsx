@@ -605,6 +605,30 @@ export function App() {
           setProviders(next);
           pushToast("已重置全部 Provider 健康状态");
         }}
+        onInstall={async (agent) => {
+          const res = await client.installProvider(agent);
+          setProviders(res.providers);
+          pushToast(
+            res.success
+              ? `${agent} 安装完成`
+              : `${agent} 安装失败 (exit ${res.exitCode ?? "timeout"})`,
+          );
+          return res;
+        }}
+        onUpgrade={async (agent) => {
+          const res = await client.upgradeProvider(agent);
+          setProviders(res.providers);
+          pushToast(
+            res.success
+              ? `${agent} 升级完成`
+              : `${agent} 升级失败 (exit ${res.exitCode ?? "timeout"})`,
+          );
+          return res;
+        }}
+        onCopyCommand={(cmd) => {
+          void navigator.clipboard?.writeText(cmd);
+          pushToast("已复制命令到剪贴板");
+        }}
       />
 
       <CommitPushDialog

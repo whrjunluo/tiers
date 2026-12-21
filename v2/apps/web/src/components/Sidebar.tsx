@@ -265,7 +265,7 @@ export function Sidebar({
           >
             {showUninstalled
               ? "收起未安装"
-              : `+${uninstalledProviders.length} 未安装`}
+              : `+${uninstalledProviders.length} 更多主流 Agent`}
           </button>
         )}
         <div style={{ display: "flex", gap: 6, justifyContent: "space-between" }}>

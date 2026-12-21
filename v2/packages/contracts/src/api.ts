@@ -184,6 +184,21 @@ export const ProvidersListResponseSchema = z.object({
 });
 export type ProvidersListResponse = z.infer<typeof ProvidersListResponseSchema>;
 
+export const ProviderActionResponseSchema = z.object({
+  agent: z.string().min(1),
+  action: z.enum(["install", "upgrade"]),
+  success: z.boolean(),
+  exitCode: z.number().int().nullable(),
+  durationMs: z.number().nonnegative(),
+  command: z.string().min(1),
+  outputTail: z.string(),
+  provider: ProviderInfoSchema,
+  providers: z.array(ProviderInfoSchema),
+});
+export type ProviderActionResponse = z.infer<
+  typeof ProviderActionResponseSchema
+>;
+
 export const LearningsListResponseSchema = z.object({
   learnings: z.array(LearningRecordSchema),
 });

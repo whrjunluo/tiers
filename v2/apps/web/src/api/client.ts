@@ -14,6 +14,7 @@ import type {
   LearningRecord,
   OrchestrationEvent,
   ProjectRecord,
+  ProviderActionResponse,
   ProviderInfo,
   ReviewFinding,
   ReviewSession,
@@ -339,6 +340,20 @@ export class TiersApiClient {
       method: "POST",
       body: timeoutMs !== undefined ? JSON.stringify({ timeoutMs }) : undefined,
     });
+  }
+
+  async installProvider(agent: string): Promise<ProviderActionResponse> {
+    return this.request<ProviderActionResponse>(
+      `/api/v1/providers/${encodeURIComponent(agent)}/install`,
+      { method: "POST" },
+    );
+  }
+
+  async upgradeProvider(agent: string): Promise<ProviderActionResponse> {
+    return this.request<ProviderActionResponse>(
+      `/api/v1/providers/${encodeURIComponent(agent)}/upgrade`,
+      { method: "POST" },
+    );
   }
 
   async listLearnings(projectId?: string): Promise<LearningRecord[]> {

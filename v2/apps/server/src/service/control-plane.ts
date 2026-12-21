@@ -17,6 +17,7 @@ import type {
   LearningRecord,
   OrchestrationEvent,
   ProjectRecord,
+  ProviderActionResponse,
   ProviderInfo,
   ReviewFinding,
   ReviewOutcome,
@@ -51,6 +52,7 @@ import {
   buildReviewPrompt,
   defaultHealthRecord,
   effectiveTimeoutMs,
+  getDefaultSearchDirs,
   ProviderRegistry,
   recordProviderOutcome,
   resetProviderHealth as resetHealthStore,
@@ -145,6 +147,56 @@ export class ControlPlaneService extends EventEmitter {
   async rescanProviders(): Promise<ProviderInfo[]> {
     this.registry.reloadCustomProviders();
     return this.listProviders();
+  }
+
+  async installOrUpgradeProvider(
+    agent: string,
+    action: "install" | "upgrade",
+  ): Promise<ProviderActionResponse> {
+    const adapter = this.registry.getAdapter(agent);
+    if (!adapter) {
+      throw new NotFoundError(`Provider not found: ${agent}`);
+    }
+    if (adapter.source === "custom") {
+      throw new InvalidInputError(
+        "Custom providers must be installed or upgraded manually",
+      );
+    }
+    const command =
+      action === "install"
+        ? adapter.installCommand
+        : adapter.upgradeCommand ?? adapter.installCommand;
+    if (!command) {
+      throw new InvalidInputError(
+        `No official ${action} command is configured for ${adapter.id}`,
+      );
+    }
+
+    const enrichedPath = getDefaultSearchDirs().join(path.delimiter);
+    const result = await runVerificationCommand({
+      repoRoot: os.homedir(),
+      command,
+      timeoutMs: 300_000,
+      env: { ...process.env, PATH: enrichedPath },
+    });
+
+    const providers = await this.rescanProviders();
+    const provider = providers.find((p) => p.agent === adapter.id);
+    if (!provider) {
+      throw new NotFoundError(`Provider missing after ${action}: ${adapter.id}`);
+    }
+
+    return {
+      agent: adapter.id,
+      action,
+      success: result.passed,
+      exitCode: result.exitCode,
+      durationMs: result.durationMs,
+      command,
+      outputTail: result.logTail,
+      provider,
+      providers,
+    };
   }
 
   async resetProviderHealth(agent?: string): Promise<ProviderInfo[]> {

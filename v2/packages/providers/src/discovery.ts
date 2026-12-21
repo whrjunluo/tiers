@@ -44,6 +44,7 @@ export function getDefaultSearchDirs(
     path.join(homeDir, ".grok", "bin"),
     path.join(homeDir, ".kimi-code", "bin"),
     path.join(homeDir, ".mimocode", "bin"),
+    path.join(homeDir, ".hermes", "node", "bin"),
     path.join(homeDir, ".volta", "bin"),
     path.join(homeDir, ".bun", "bin"),
     path.join(homeDir, ".asdf", "shims"),

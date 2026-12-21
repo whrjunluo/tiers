@@ -391,6 +391,152 @@ function parseGeminiCliOutput(ctx: ProviderParseContext) {
   }
 }
 
+function extractPiMessageText(msg: Record<string, unknown>): string {
+  const content = msg.content;
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  const chunks: string[] = [];
+  for (const part of content) {
+    if (part && typeof part === "object") {
+      const rec = part as Record<string, unknown>;
+      if (rec.type === "text" && typeof rec.text === "string") {
+        chunks.push(rec.text);
+      }
+    }
+  }
+  return chunks.join("");
+}
+
+function parsePiJsonOutput(ctx: ProviderParseContext) {
+  let sessionId: string | null = null;
+  let lastMessageText = "";
+  let deltaText = "";
+  let streamError: string | null = null;
+
+  for (const line of ctx.stdoutLines) {
+    try {
+      const d = JSON.parse(line) as Record<string, unknown>;
+      if (d.type === "session" && typeof d.id === "string") {
+        sessionId = d.id;
+      } else if (d.type === "error") {
+        const msg =
+          (typeof d.message === "string" && d.message.trim()) ||
+          (typeof d.error === "string" && d.error.trim()) ||
+          "provider stream error";
+        streamError = msg;
+      } else if (
+        d.type === "message_update" &&
+        d.assistantMessageEvent &&
+        typeof d.assistantMessageEvent === "object"
+      ) {
+        const ev = d.assistantMessageEvent as Record<string, unknown>;
+        if (ev.type === "text_delta" && typeof ev.delta === "string") {
+          deltaText += ev.delta;
+        }
+      } else if (
+        (d.type === "message_end" || d.type === "turn_end") &&
+        d.message &&
+        typeof d.message === "object"
+      ) {
+        const msg = d.message as Record<string, unknown>;
+        if (msg.role === "assistant") {
+          const text = extractPiMessageText(msg);
+          if (text) lastMessageText = text;
+          if (typeof msg.errorMessage === "string" && msg.errorMessage.trim()) {
+            streamError = msg.errorMessage.trim();
+          }
+        }
+      } else if (d.type === "agent_end" && Array.isArray(d.messages)) {
+        for (const rawMsg of d.messages) {
+          if (rawMsg && typeof rawMsg === "object") {
+            const msg = rawMsg as Record<string, unknown>;
+            if (msg.role === "assistant") {
+              const text = extractPiMessageText(msg);
+              if (text) lastMessageText = text;
+            }
+          }
+        }
+      }
+    } catch {
+      // Ignore non-JSON lines
+    }
+  }
+
+  const message = (lastMessageText || deltaText).trim();
+  if (ctx.exitCode !== 0 || streamError || !message) {
+    return {
+      ok: false,
+      sessionId,
+      message: "",
+      errorDetail:
+        streamError ||
+        ctx.rawStderr.trim() ||
+        `missing reply (exitCode=${String(ctx.exitCode)})`,
+    };
+  }
+  return { ok: true, sessionId, message };
+}
+
+function makeSimpleTextOrJsonAdapter(config: {
+  id: string;
+  aliases?: string[];
+  binary: string;
+  family: string;
+  displayName: string;
+  description: string;
+  homepage?: string;
+  installCommand: string;
+  upgradeCommand?: string;
+  buildArgs: (input: { prompt: string; mode: "review" | "delegate"; model?: string }) => string[];
+}): ProviderAdapter {
+  return {
+    id: config.id,
+    aliases: config.aliases ?? [],
+    binary: config.binary,
+    family: config.family,
+    displayName: config.displayName,
+    description: config.description,
+    homepage: config.homepage,
+    installCommand: config.installCommand,
+    upgradeCommand: config.upgradeCommand ?? config.installCommand,
+    autoEligible: false,
+    supportsResume: false,
+    supportsStdinPrompt: false,
+    buildCommand: ({ prompt, mode, model }) => ({
+      args: config.buildArgs({ prompt, mode, model }),
+    }),
+    parseOutput: (ctx) => {
+      const out = ctx.rawStdout.trim();
+      if (ctx.exitCode !== 0 || !out) {
+        return {
+          ok: false,
+          sessionId: null,
+          message: "",
+          errorDetail:
+            ctx.rawStderr.trim() ||
+            out ||
+            `${config.id} failed (exitCode=${String(ctx.exitCode)})`,
+        };
+      }
+      try {
+        const parsed = JSON.parse(out) as Record<string, unknown>;
+        const text =
+          (typeof parsed.result === "string" && parsed.result) ||
+          (typeof parsed.response === "string" && parsed.response) ||
+          (typeof parsed.text === "string" && parsed.text) ||
+          out;
+        const sid =
+          (typeof parsed.session_id === "string" && parsed.session_id) ||
+          (typeof parsed.sessionId === "string" && parsed.sessionId) ||
+          null;
+        return { ok: true, sessionId: sid, message: text };
+      } catch {
+        return { ok: true, sessionId: null, message: out };
+      }
+    },
+  };
+}
+
 export function createBuiltinAdapters(): ProviderAdapter[] {
   return [
     {
@@ -398,6 +544,11 @@ export function createBuiltinAdapters(): ProviderAdapter[] {
       aliases: [],
       binary: "claude",
       family: "anthropic",
+      displayName: "Claude Code",
+      description: "Anthropic official coding agent CLI",
+      homepage: "https://docs.anthropic.com/en/docs/claude-code",
+      installCommand: "npm install -g @anthropic-ai/claude-code@latest",
+      upgradeCommand: "npm install -g @anthropic-ai/claude-code@latest",
       autoEligible: true,
       supportsResume: true,
       supportsStdinPrompt: true,
@@ -421,6 +572,11 @@ export function createBuiltinAdapters(): ProviderAdapter[] {
       aliases: [],
       binary: "codex",
       family: "openai",
+      displayName: "OpenAI Codex CLI",
+      description: "OpenAI official local coding agent CLI",
+      homepage: "https://github.com/openai/codex",
+      installCommand: "npm install -g @openai/codex@latest",
+      upgradeCommand: "npm install -g @openai/codex@latest",
       autoEligible: true,
       supportsResume: true,
       supportsStdinPrompt: true,
@@ -458,6 +614,11 @@ export function createBuiltinAdapters(): ProviderAdapter[] {
       aliases: ["agy"],
       binary: "agy",
       family: "google",
+      displayName: "Antigravity (agy)",
+      description: "Google Antigravity coding agent CLI",
+      homepage: "https://antigravity.google",
+      installCommand: "agy update",
+      upgradeCommand: "agy update",
       autoEligible: true,
       supportsResume: true,
       supportsStdinPrompt: false,
@@ -476,32 +637,15 @@ export function createBuiltinAdapters(): ProviderAdapter[] {
       parseOutput: parseAgyOutput,
     },
     {
-      id: "cursor",
-      aliases: ["cursor-agent"],
-      binary: "cursor-agent",
-      family: "cursor",
-      autoEligible: true,
-      supportsResume: true,
-      supportsStdinPrompt: false,
-      buildCommand: ({ prompt, mode, model, sessionId }) => {
-        const args = ["-p", "--output-format", "json", "--trust"];
-        if (mode === "review") {
-          args.push("--mode", "ask", "--sandbox", "enabled");
-        } else {
-          args.push("--force");
-        }
-        if (model) args.push("--model", model);
-        if (sessionId) args.push("--resume", sessionId);
-        args.push(prompt);
-        return { args };
-      },
-      parseOutput: parseCursorOutput,
-    },
-    {
       id: "grok",
-      aliases: [],
+      aliases: ["grokbuild"],
       binary: "grok",
       family: "xai",
+      displayName: "Grok Build (grok)",
+      description: "xAI / Grok Build CLI (successor to Cursor CLI)",
+      homepage: "https://grok.com",
+      installCommand: "curl -fsSL https://grok.com/install.sh | sh",
+      upgradeCommand: "grok update",
       autoEligible: true,
       supportsResume: true,
       supportsStdinPrompt: false,
@@ -522,10 +666,43 @@ export function createBuiltinAdapters(): ProviderAdapter[] {
       parseOutput: parseGrokOutput,
     },
     {
+      id: "cursor",
+      aliases: ["cursor-agent"],
+      binary: "cursor-agent",
+      family: "xai",
+      displayName: "Cursor Agent (Legacy)",
+      description: "Legacy Cursor CLI (merged into Grok Build)",
+      homepage: "https://cursor.com",
+      installCommand: "curl https://cursor.com/install -fsS | bash",
+      upgradeCommand: "cursor-agent update",
+      deprecatedNote:
+        "Cursor CLI 已合并更名为 Grok Build (grok)，与 grok 同属 xAI 家族；建议迁移至 grok 或运行 cursor-agent update --channel grok",
+      autoEligible: false,
+      supportsResume: true,
+      supportsStdinPrompt: false,
+      buildCommand: ({ prompt, mode, model, sessionId }) => {
+        const args = ["-p", "--output-format", "json", "--trust"];
+        if (mode === "review") {
+          args.push("--mode", "ask", "--sandbox", "enabled");
+        } else {
+          args.push("--force");
+        }
+        if (model) args.push("--model", model);
+        if (sessionId) args.push("--resume", sessionId);
+        args.push(prompt);
+        return { args };
+      },
+      parseOutput: parseCursorOutput,
+    },
+    {
       id: "mimo",
       aliases: [],
       binary: "mimo",
       family: "xiaomi",
+      displayName: "MiMo Code",
+      description: "Xiaomi MiMo coding agent CLI",
+      installCommand: "mimo upgrade",
+      upgradeCommand: "mimo upgrade",
       autoEligible: true,
       supportsResume: true,
       supportsStdinPrompt: false,
@@ -543,6 +720,11 @@ export function createBuiltinAdapters(): ProviderAdapter[] {
       aliases: [],
       binary: "opencode",
       family: "configurable",
+      displayName: "OpenCode",
+      description: "Open-source multi-provider terminal coding agent",
+      homepage: "https://opencode.ai",
+      installCommand: "curl -fsSL https://opencode.ai/install | bash",
+      upgradeCommand: "opencode upgrade",
       autoEligible: false,
       supportsResume: true,
       supportsStdinPrompt: false,
@@ -560,6 +742,11 @@ export function createBuiltinAdapters(): ProviderAdapter[] {
       aliases: [],
       binary: "kimi",
       family: "configurable",
+      displayName: "Kimi Code",
+      description: "Moonshot Kimi coding agent CLI",
+      homepage: "https://moonshotai.github.io/kimi-code/",
+      installCommand: "curl -fsSL https://code.kimi.com/kimi-code/install.sh | bash",
+      upgradeCommand: "curl -fsSL https://code.kimi.com/kimi-code/install.sh | bash",
       autoEligible: false,
       supportsResume: true,
       supportsStdinPrompt: false,
@@ -605,10 +792,65 @@ export function createBuiltinAdapters(): ProviderAdapter[] {
       parseOutput: parseGeminiStreamOutput,
     },
     {
+      id: "omp",
+      aliases: ["oh-my-pi"],
+      binary: "omp",
+      family: "configurable",
+      displayName: "Oh My Pi (omp)",
+      description: "Batteries-included Pi fork with LSP, subagents, and JSON/RPC mode",
+      homepage: "https://github.com/can1357/oh-my-pi",
+      installCommand: "curl -fsSL https://omp.sh/install | sh",
+      upgradeCommand: "npm install -g @oh-my-pi/pi-coding-agent@latest",
+      autoEligible: false,
+      supportsResume: true,
+      supportsStdinPrompt: false,
+      buildCommand: ({ prompt, cwd, mode, model, sessionId }) => {
+        const args = ["-p", "--mode", "json", "--cwd", cwd];
+        if (mode === "review") {
+          args.push("--tools=read,grep,glob");
+        }
+        if (model) args.push(`--model=${model}`);
+        if (sessionId) args.push(`--resume=${sessionId}`);
+        args.push(prompt);
+        return { args, streaming: true };
+      },
+      parseOutput: parsePiJsonOutput,
+    },
+    {
+      id: "pi",
+      aliases: ["pi-coding-agent"],
+      binary: "pi",
+      family: "configurable",
+      displayName: "Pi Coding Agent",
+      description: "Minimal open-source terminal coding harness (@earendil-works/pi-coding-agent)",
+      homepage: "https://pi.dev",
+      installCommand: "npm install -g --ignore-scripts @earendil-works/pi-coding-agent",
+      upgradeCommand: "pi update self",
+      autoEligible: false,
+      supportsResume: true,
+      supportsStdinPrompt: false,
+      buildCommand: ({ prompt, mode, model, sessionId }) => {
+        const args = ["-p", "--mode", "json"];
+        if (mode === "review") {
+          args.push("--exclude-tools", "edit,write,bash");
+        }
+        if (model) args.push("--model", model);
+        if (sessionId) args.push("--session", sessionId);
+        args.push("--", prompt);
+        return { args, streaming: true };
+      },
+      parseOutput: parsePiJsonOutput,
+    },
+    {
       id: "gemini",
       aliases: ["gemini-cli"],
       binary: "gemini",
       family: "google",
+      displayName: "Gemini CLI",
+      description: "Google Gemini terminal agent",
+      homepage: "https://geminicli.com",
+      installCommand: "npm install -g @google/gemini-cli@latest",
+      upgradeCommand: "npm install -g @google/gemini-cli@latest",
       autoEligible: false,
       supportsResume: true,
       supportsStdinPrompt: true,
@@ -636,6 +878,10 @@ export function createBuiltinAdapters(): ProviderAdapter[] {
       aliases: ["qwen-code"],
       binary: "qwen",
       family: "alibaba",
+      displayName: "Qwen Code",
+      description: "Alibaba Qwen terminal coding agent",
+      installCommand: "npm install -g @qwen-code/qwen-code@latest",
+      upgradeCommand: "npm install -g @qwen-code/qwen-code@latest",
       autoEligible: false,
       supportsResume: true,
       supportsStdinPrompt: false,
@@ -659,6 +905,11 @@ export function createBuiltinAdapters(): ProviderAdapter[] {
       aliases: [],
       binary: "aider",
       family: "configurable",
+      displayName: "Aider",
+      description: "AI pair programming in your terminal",
+      homepage: "https://aider.chat",
+      installCommand: "python3 -m pip install -U aider-chat",
+      upgradeCommand: "python3 -m pip install -U aider-chat",
       autoEligible: false,
       supportsResume: false,
       supportsStdinPrompt: false,
@@ -683,6 +934,86 @@ export function createBuiltinAdapters(): ProviderAdapter[] {
         return { ok: true, sessionId: null, message: out };
       },
     },
+    makeSimpleTextOrJsonAdapter({
+      id: "amp",
+      binary: "amp",
+      family: "sourcegraph",
+      displayName: "Sourcegraph Amp",
+      description: "Sourcegraph agentic coding CLI",
+      homepage: "https://ampcode.com",
+      installCommand: "npm install -g @ampcode/cli@latest",
+      buildArgs: ({ prompt }) => ["-x", prompt],
+    }),
+    makeSimpleTextOrJsonAdapter({
+      id: "droid",
+      binary: "droid",
+      family: "factory",
+      displayName: "Factory Droid",
+      description: "Factory autonomous coding agent CLI",
+      homepage: "https://factory.ai",
+      installCommand: "curl -fsSL https://app.factory.ai/cli | sh",
+      buildArgs: ({ prompt }) => ["exec", prompt],
+    }),
+    makeSimpleTextOrJsonAdapter({
+      id: "cline",
+      binary: "cline",
+      family: "configurable",
+      displayName: "Cline CLI",
+      description: "Cline autonomous coding agent CLI",
+      installCommand: "npm install -g cline@latest",
+      buildArgs: ({ prompt }) => ["-y", prompt],
+    }),
+    makeSimpleTextOrJsonAdapter({
+      id: "goose",
+      binary: "goose",
+      family: "block",
+      displayName: "Block Goose",
+      description: "Block extensible AI developer agent",
+      homepage: "https://block.github.io/goose/",
+      installCommand:
+        "curl -fsSL https://github.com/aaif-goose/goose/releases/download/stable/download_cli.sh | bash",
+      buildArgs: ({ prompt }) => ["run", "--text", prompt],
+    }),
+    makeSimpleTextOrJsonAdapter({
+      id: "copilot",
+      aliases: ["copilot-cli"],
+      binary: "copilot",
+      family: "github",
+      displayName: "GitHub Copilot CLI",
+      description: "GitHub official Copilot terminal agent",
+      installCommand: "npm install -g @github/copilot@latest",
+      buildArgs: ({ prompt }) => ["-p", prompt],
+    }),
+    makeSimpleTextOrJsonAdapter({
+      id: "kiro",
+      aliases: ["kiro-cli"],
+      binary: "kiro-cli",
+      family: "aws",
+      displayName: "AWS Kiro CLI",
+      description: "Kiro terminal AI coding agent",
+      homepage: "https://kiro.dev",
+      installCommand: "curl -fsSL https://cli.kiro.dev/install | bash",
+      buildArgs: ({ prompt }) => ["chat", "--no-interactive", prompt],
+    }),
+    makeSimpleTextOrJsonAdapter({
+      id: "crush",
+      binary: "crush",
+      family: "configurable",
+      displayName: "Charm Crush",
+      description: "Charmbracelet multi-model terminal coding agent",
+      installCommand: "npm install -g @charmland/crush@latest",
+      buildArgs: ({ prompt }) => ["run", prompt],
+    }),
+    makeSimpleTextOrJsonAdapter({
+      id: "auggie",
+      binary: "auggie",
+      family: "augment",
+      displayName: "Augment Auggie",
+      description: "Augment Code terminal agent CLI",
+      homepage: "https://augmentcode.com",
+      installCommand: "npm install -g @augmentcode/auggie@latest",
+      buildArgs: ({ prompt }) => ["--print", prompt],
+    }),
   ];
 }
 
@@ -802,6 +1133,12 @@ export class ProviderRegistry {
         binary: adapter.binary,
         family: adapter.family,
         source: adapter.source ?? "builtin",
+        displayName: adapter.displayName,
+        description: adapter.description,
+        homepage: adapter.homepage,
+        installCommand: adapter.installCommand ?? null,
+        upgradeCommand: adapter.upgradeCommand ?? null,
+        deprecatedNote: adapter.deprecatedNote ?? null,
         installed,
         binaryPath,
         reviewCapable,

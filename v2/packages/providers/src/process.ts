@@ -63,7 +63,7 @@ export function classifyProcessError(params: {
     return "rate_limit";
   }
   if (
-    /\b(401|403|unauthorized|unauthenticated|invalid[_ ]?api[_ ]?key|api key is disabled|no_credential|not logged in|not signed in|login required|ineligibletiererror)\b/i.test(
+    /\b(401|403|unauthorized|unauthenticated|invalid[_ ]?api[_ ]?key|api key is disabled|no_credential|no api key found|authentication required|not logged in|not signed in|login required|ineligibletiererror)\b/i.test(
       combined,
     )
   ) {

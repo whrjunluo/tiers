@@ -4,6 +4,7 @@ import type {
   GitStatusResponse,
   LearningRecord,
   ProjectRecord,
+  ProviderActionResponse,
   ProviderInfo,
   RiskProfile,
 } from "@tiers/contracts";
@@ -466,25 +467,42 @@ export function ProviderDetailDialog({
   onProbe,
   onReset,
   onResetAll,
+  onInstall,
+  onUpgrade,
+  onCopyCommand,
 }: {
   provider: ProviderInfo | null;
   onClose: () => void;
   onProbe: (agent: string) => Promise<ProviderProbeResult>;
   onReset: (agent: string) => Promise<void>;
   onResetAll: () => Promise<void>;
+  onInstall: (agent: string) => Promise<ProviderActionResponse>;
+  onUpgrade: (agent: string) => Promise<ProviderActionResponse>;
+  onCopyCommand: (command: string) => void;
 }) {
   const titleId = useId();
   const [probing, setProbing] = useState(false);
   const [resetting, setResetting] = useState(false);
+  const [installing, setInstalling] = useState(false);
   const [probeResult, setProbeResult] = useState<ProviderProbeResult | null>(
+    null,
+  );
+  const [actionResult, setActionResult] = useState<ProviderActionResponse | null>(
     null,
   );
   const [error, setError] = useState("");
 
   useEffect(() => {
     setProbeResult(null);
+    setActionResult(null);
     setError("");
   }, [provider?.agent]);
+
+  const activeCommand = provider
+    ? provider.installed
+      ? provider.upgradeCommand ?? provider.installCommand
+      : provider.installCommand
+    : null;
 
   return (
     <ModalShell open={Boolean(provider)} onClose={onClose} titleId={titleId}>
@@ -498,19 +516,32 @@ export function ProviderDetailDialog({
               gap: 8,
             }}
           >
-            <h1
-              id={titleId}
-              className="dialog-title"
-              style={{ display: "flex", alignItems: "center", gap: 8 }}
-            >
-              <span className={`dot ${healthDotClass(provider)}`} />
-              <span>{provider.agent}</span>
-              <span className="muted" style={{ fontSize: 12, fontWeight: 400 }}>
-                ({provider.family})
-              </span>
-            </h1>
+            <div>
+              <h1
+                id={titleId}
+                className="dialog-title"
+                style={{ display: "flex", alignItems: "center", gap: 8 }}
+              >
+                <span className={`dot ${healthDotClass(provider)}`} />
+                <span>{provider.displayName ?? provider.agent}</span>
+                <span className="muted" style={{ fontSize: 12, fontWeight: 400 }}>
+                  ({provider.agent} · {provider.family})
+                </span>
+              </h1>
+              {provider.description && (
+                <div className="muted" style={{ fontSize: 11.5, marginTop: 2 }}>
+                  {provider.description}
+                </div>
+              )}
+            </div>
             <span className="badge mono">{provider.health.status}</span>
           </div>
+
+          {provider.deprecatedNote && (
+            <div className="gate-banner" style={{ fontSize: 11.5 }}>
+              {provider.deprecatedNote}
+            </div>
+          )}
 
           <div className="provider-badges">
             <span className={`badge${provider.installed ? " badge-ok" : ""}`}>
@@ -612,6 +643,69 @@ export function ProviderDetailDialog({
             </div>
           )}
 
+          {activeCommand && (
+            <div className="row-item">
+              <div className="row-top">
+                <strong style={{ fontSize: 12 }}>
+                  {provider.installed ? "官方升级命令" : "官方安装命令"}
+                </strong>
+                <div style={{ display: "flex", gap: 6 }}>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    disabled={installing || probing || resetting}
+                    onClick={() => onCopyCommand(activeCommand)}
+                  >
+                    {provider.installed ? "复制升级命令" : "复制安装命令"}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-primary"
+                    disabled={installing || probing || resetting}
+                    onClick={async () => {
+                      setError("");
+                      setInstalling(true);
+                      try {
+                        const res = provider.installed
+                          ? await onUpgrade(provider.agent)
+                          : await onInstall(provider.agent);
+                        setActionResult(res);
+                      } catch (err) {
+                        setError(err instanceof Error ? err.message : String(err));
+                      } finally {
+                        setInstalling(false);
+                      }
+                    }}
+                  >
+                    {installing
+                      ? provider.installed
+                        ? "升级中..."
+                        : "安装中..."
+                      : provider.installed
+                        ? "一键升级"
+                        : "一键拉取安装"}
+                  </button>
+                </div>
+              </div>
+              <pre className="log-pre scroller">{activeCommand}</pre>
+              {actionResult && (
+                <div>
+                  <div
+                    className={actionResult.success ? "status-ok" : "status-danger"}
+                    style={{ fontSize: 11.5, fontWeight: 600, marginBottom: 4 }}
+                  >
+                    {actionResult.success
+                      ? `${actionResult.action === "install" ? "安装" : "升级"}成功 (${actionResult.durationMs}ms)`
+                      : `${actionResult.action === "install" ? "安装" : "升级"}失败 (exit ${actionResult.exitCode ?? "timeout"})`}
+                  </div>
+                  {actionResult.outputTail && (
+                    <pre className="log-pre scroller">{actionResult.outputTail}</pre>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
           {error && (
             <div className="status-danger" style={{ fontSize: 12 }}>
               {error}
@@ -623,7 +717,7 @@ export function ProviderDetailDialog({
               <button
                 type="button"
                 className="btn btn-sm"
-                disabled={probing || resetting}
+                disabled={probing || resetting || installing}
                 onClick={async () => {
                   setError("");
                   setResetting(true);
@@ -642,7 +736,7 @@ export function ProviderDetailDialog({
               <button
                 type="button"
                 className="btn btn-sm"
-                disabled={probing || resetting}
+                disabled={probing || resetting || installing}
                 onClick={async () => {
                   setError("");
                   setResetting(true);
@@ -663,7 +757,7 @@ export function ProviderDetailDialog({
               <button
                 type="button"
                 className="btn btn-primary"
-                disabled={!provider.installed || probing || resetting}
+                disabled={!provider.installed || probing || resetting || installing}
                 onClick={async () => {
                   setError("");
                   setProbing(true);

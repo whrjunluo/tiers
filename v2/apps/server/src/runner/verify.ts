@@ -10,6 +10,7 @@ export interface VerificationRunOptions {
   repoRoot: string;
   command: string;
   timeoutMs?: number;
+  env?: NodeJS.ProcessEnv;
   onLogChunk?: (chunk: string) => void;
 }
 
@@ -66,7 +67,7 @@ export async function runVerificationCommand(
       cwd: options.repoRoot,
       detached: true,
       stdio: ["ignore", "pipe", "pipe"],
-      env: process.env,
+      env: options.env ?? process.env,
     });
 
     let logTail = "";

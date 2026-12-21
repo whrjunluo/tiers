@@ -669,4 +669,88 @@ describe("@tiers/providers", () => {
     expect(withLearnings).toContain("Avoid flagging intentional SQLite WAL pragmas");
     expect(withLearnings).toContain("Ignore lockfile noise");
   });
+
+  it("parses pi/omp NDJSON streams, discovers ~/.hermes/node/bin, unifies grok+cursor under xai, and exposes mainstream install metadata", () => {
+    const fakeHome = makeTempDir("tiers-hermes-");
+    const hermesBin = path.join(fakeHome, ".hermes/node/bin");
+    fs.mkdirSync(hermesBin, { recursive: true });
+    const piBin = writeExecutableScript(hermesBin, "pi", "process.stdout.write('ok');");
+
+    const dirs = getDefaultSearchDirs(fakeHome, "");
+    expect(dirs).toContain(hermesBin);
+    expect(resolveExecutable("pi", dirs)).toBe(piBin);
+
+    const adapters = createBuiltinAdapters();
+    const ompAdapter = adapters.find((a) => a.id === "omp")!;
+    const piAdapter = adapters.find((a) => a.id === "pi")!;
+    expect(
+      ompAdapter.buildCommand({
+        prompt: "hi",
+        cwd: fakeHome,
+        mode: "review",
+        sessionId: "s-1",
+        useStdin: false,
+      }).args,
+    ).toContain("--tools=read,grep,glob");
+
+    const parsedPi = piAdapter.parseOutput({
+      stdoutLines: [
+        JSON.stringify({ type: "session", version: 3, id: "pi-sess-99" }),
+        JSON.stringify({
+          type: "message_end",
+          message: {
+            role: "assistant",
+            content: [
+              { type: "thinking", thinking: "Internal trace" },
+              { type: "text", text: "FINAL_OK" },
+            ],
+          },
+        }),
+      ],
+      rawStdout: "",
+      rawStderr: "",
+      exitCode: 0,
+    });
+    expect(parsedPi).toEqual({
+      ok: true,
+      sessionId: "pi-sess-99",
+      message: "FINAL_OK",
+    });
+
+    const grok = adapters.find((a) => a.id === "grok")!;
+    const cursor = adapters.find((a) => a.id === "cursor")!;
+    expect(grok.family).toBe("xai");
+    expect(cursor.family).toBe("xai");
+    expect(cursor.autoEligible).toBe(false);
+    expect(cursor.deprecatedNote).toContain("Grok Build");
+
+    // Verify auto-selection refuses to pair grok + cursor alone as distinct families
+    const binDir = makeTempDir("tiers-xai-only-");
+    const grokMock = writeExecutableScript(binDir, "grok", "");
+    const cursorMock = writeExecutableScript(binDir, "cursor-agent", "");
+    const reg = new ProviderRegistry({
+      binaryOverrides: { grok: grokMock, "cursor-agent": cursorMock },
+      searchDirs: [binDir],
+    });
+    expect(() =>
+      reg.selectAutoReviewers({
+        profile: "standard",
+        healthStore: new InMemoryHealthStore(),
+      }),
+    ).toThrow(/two installed reviewer families/i);
+
+    for (const id of [
+      "amp",
+      "droid",
+      "cline",
+      "goose",
+      "copilot",
+      "kiro",
+      "crush",
+      "auggie",
+    ]) {
+      const a = adapters.find((item) => item.id === id);
+      expect(a?.installCommand).toBeTruthy();
+    }
+  });
 });

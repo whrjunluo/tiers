@@ -292,6 +292,22 @@ export function createHttpApp(
     return c.json(result);
   });
 
+  app.post("/api/v1/providers/:agent/install", async (c) => {
+    const result = await controlPlane.installOrUpgradeProvider(
+      c.req.param("agent"),
+      "install",
+    );
+    return c.json(result);
+  });
+
+  app.post("/api/v1/providers/:agent/upgrade", async (c) => {
+    const result = await controlPlane.installOrUpgradeProvider(
+      c.req.param("agent"),
+      "upgrade",
+    );
+    return c.json(result);
+  });
+
   app.post("/api/v1/reviews/:id/cancel", (c) => {
     const cancelled = controlPlane.cancelReview(c.req.param("id"));
     return c.json({ cancelled });

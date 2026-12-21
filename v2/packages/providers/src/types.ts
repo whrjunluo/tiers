@@ -59,6 +59,12 @@ export interface ProviderAdapter {
   readonly binary: string;
   readonly family: string;
   readonly source?: "builtin" | "custom";
+  readonly displayName?: string;
+  readonly description?: string;
+  readonly homepage?: string;
+  readonly installCommand?: string;
+  readonly upgradeCommand?: string;
+  readonly deprecatedNote?: string;
   readonly autoEligible: boolean;
   readonly supportsResume: boolean;
   readonly supportsStdinPrompt: boolean;
